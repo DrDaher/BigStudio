@@ -81,6 +81,26 @@ class MainWindow(QMainWindow):
         except Exception as error:
             QMessageBox.critical(self, "Texture Assignment Error", str(error))
 
+    def assign_w3d_skeleton(self, item):
+        browser = self.secondary_browser
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if browser.current_archive is not None:
+                data = browser.current_archive.read_file(value["entry"])
+            else:
+                data = Path(value).read_bytes()
+            model = parse_w3d(self.current_w3d_data)
+            if model.skeleton is not None:
+                raise ValueError("This model already contains an embedded skeleton.")
+            if not any(mesh.is_skinned for mesh in model.meshes):
+                raise ValueError("This model has no skinned meshes.")
+            model.skeleton = parse_skeleton(data)
+            apply_skinning(model.meshes, model.skeleton)
+            self.w3d_info.set_model(model)
+            self.w3d_viewer.set_model(model, self.current_w3d_texture_loader)
+        except Exception as error:
+            QMessageBox.critical(self, "Skeleton Assignment Error", str(error))
+
     def show_secondary_context_menu(self, position):
         browser = self.secondary_browser
         item = browser.file_browser.itemAt(position)
@@ -89,26 +109,35 @@ class MainWindow(QMainWindow):
         value = item.data(Qt.ItemDataRole.UserRole)
         can_extract = False
         can_assign = False
+        can_assign_skeleton = False
         if browser.current_archive is not None:
             can_extract = True
             if value["type"] == "file":
-                can_assign = Path(value["entry"].name).suffix.lower() in {".dds", ".tga", ".png"}
+                suffix = Path(value["entry"].name).suffix.lower()
+                can_assign = suffix in {".dds", ".tga", ".png"}
+                can_assign_skeleton = suffix == ".w3d"
         else:
             path = Path(value)
             can_extract = path.is_file() and path.suffix.lower() == ".big"
             can_assign = path.is_file() and path.suffix.lower() in {".dds", ".tga", ".png"}
-        can_assign = can_assign and self.preview_stack.currentWidget() == self.w3d_panel
-        if not can_extract and not can_assign:
+            can_assign_skeleton = path.is_file() and path.suffix.lower() == ".w3d"
+        w3d_active = self.preview_stack.currentWidget() == self.w3d_panel
+        can_assign = can_assign and w3d_active
+        can_assign_skeleton = can_assign_skeleton and w3d_active
+        if not can_extract and not can_assign and not can_assign_skeleton:
             return
         browser.file_browser.setCurrentItem(item)
         menu = QMenu(self)
         if can_extract:
             menu.addAction("Extract", lambda: self.extract_item(item, False, browser))
             menu.addAction("Extract To...", lambda: self.extract_item(item, True, browser))
-        if can_assign:
+        if can_assign or can_assign_skeleton:
             if can_extract:
                 menu.addSeparator()
+        if can_assign:
             menu.addAction("Assign Texture", lambda: self.assign_w3d_texture(item))
+        if can_assign_skeleton:
+            menu.addAction("Assign Skeleton", lambda: self.assign_w3d_skeleton(item))
         menu.exec(browser.file_browser.viewport().mapToGlobal(position))
 
     def extract_selected_item_to(self):
@@ -1116,6 +1145,8 @@ class MainWindow(QMainWindow):
     def preview_w3d(self, data, texture_loader=None, skeleton_loader=None):
         try:
             model = parse_w3d(data)
+            self.current_w3d_data = data
+            self.current_w3d_texture_loader = texture_loader
             if model.skeleton is None and model.skeleton_name and skeleton_loader:
                 skeleton_data = skeleton_loader(model.skeleton_name)
                 if skeleton_data is not None:
