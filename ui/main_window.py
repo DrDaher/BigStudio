@@ -11,7 +11,7 @@ from ui.theme import ACCENT, TEXT, SECONDARY_TEXT
 from ui.theme import CURRENT_LINE
 from viewers.text_editor import TextEditor
 import sys
-from core.w3d_parser import parse_w3d, parse_skeleton
+from core.w3d_parser import parse_w3d, parse_skeleton, apply_skinning
 from viewers.w3d_viewer import W3DViewer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 from viewers.w3d_info import W3DInfo
@@ -1120,6 +1120,7 @@ class MainWindow(QMainWindow):
                 skeleton_data = skeleton_loader(model.skeleton_name)
                 if skeleton_data is not None:
                     model.skeleton = parse_skeleton(skeleton_data)
+                    apply_skinning(model.meshes, model.skeleton)
             self.w3d_info.set_model(model)
             self.w3d_viewer.set_model(model, texture_loader)
             self.preview_stack.setCurrentWidget(self.w3d_panel)

@@ -21,6 +21,7 @@ W3D_CHUNK_MATERIAL_PASS = 0x00000038
 W3D_CHUNK_TEXTURE_STAGE = 0x00000048
 W3D_CHUNK_TEXTURE_IDS = 0x00000049
 W3D_CHUNK_STAGE_TEXCOORDS = 0x0000004A
+W3D_CHUNK_VERTEX_INFLUENCES = 0x0000000E
 
 @dataclass
 class W3DPivot:
@@ -42,6 +43,7 @@ class W3DMesh:
     triangles: np.ndarray
     texture_name: str = ""
     texcoords: np.ndarray | None = None
+    bone_indices: np.ndarray | None = None
 
 @dataclass
 class W3DModel:
@@ -78,6 +80,7 @@ def parse_mesh(data):
     texture_names = []
     texture_id = -1
     texcoords = None
+    bone_indices = None
     for chunk in read_chunks(data):
         if chunk.chunk_id == W3D_CHUNK_MESH_HEADER3:
             if len(chunk.data) >= 24:
@@ -86,6 +89,9 @@ def parse_mesh(data):
             vertices = np.frombuffer(chunk.data, dtype="<f4").reshape(-1, 3).copy()
         elif chunk.chunk_id == W3D_CHUNK_VERTEX_NORMALS:
             normals = np.frombuffer(chunk.data, dtype="<f4").reshape(-1, 3).copy()
+        elif chunk.chunk_id == W3D_CHUNK_VERTEX_INFLUENCES:
+            records = np.frombuffer(chunk.data, dtype="<u2").reshape(-1, 4)
+            bone_indices = records[:, 0].copy()    
         elif chunk.chunk_id == W3D_CHUNK_TRIANGLES:
             records = np.frombuffer(chunk.data, dtype="<u4").reshape(-1, 8)
             triangles = records[:, :3].copy()
@@ -101,7 +107,9 @@ def parse_mesh(data):
         texture_name = texture_names[texture_id]
     if texcoords is not None and len(texcoords) != len(vertices):
         texcoords = None
-    return W3DMesh(name, vertices, normals, triangles, texture_name, texcoords)
+    if bone_indices is not None and len(bone_indices) != len(vertices):
+        raise ValueError(f"Invalid bone influences in mesh: {name}")
+    return W3DMesh(name, vertices, normals, triangles, texture_name, texcoords, bone_indices)
 
 def parse_w3d(data):
     meshes = []
@@ -204,6 +212,22 @@ def build_pivot_transforms(pivots):
     for index in range(len(pivots)):
         resolve(index)
     return transforms
+
+def apply_skinning(meshes, pivots):
+    transforms = build_pivot_transforms(pivots)
+    for mesh in meshes:
+        if mesh.bone_indices is None:
+            continue
+        for index in np.unique(mesh.bone_indices):
+            if index not in transforms:
+                raise ValueError(f"Invalid bone index: {index}")
+            mask = mesh.bone_indices == index
+            transform = transforms[index]
+            rotation = transform[:3, :3]
+            translation = transform[:3, 3]
+            mesh.vertices[mask] = mesh.vertices[mask] @ rotation.T + translation
+            if len(mesh.normals) == len(mesh.vertices):
+                mesh.normals[mask] = mesh.normals[mask] @ rotation.T
 
 def apply_hierarchy(meshes, pivots, attachments):
     transforms = build_pivot_transforms(pivots)
