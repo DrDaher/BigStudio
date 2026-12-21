@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+# Build and distribution
+build/
+dist/
+*.egg-info/
+# macOS
+.DS_Store
+# Testing
+.pytest_cache/
+.coverage
+# IDE
+.vscode/
+# Game assets
+*.big
+*.w3d
+*.dds
+*.tga

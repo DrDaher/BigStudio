@@ -1,0 +1,2218 @@
+from core.big_archive import BigArchive
+from core.image_converter import convert_image
+from viewers.ini_highlighter import IniHighlighter
+from viewers.image_viewer import load_image
+from pathlib import Path
+from viewers.audio_player import AudioPlayer
+from ui.theme import STYLESHEET
+from ui.icons import toolbar_icon, file_icon
+from html import escape
+from ui.theme import ACCENT, TEXT, SECONDARY_TEXT
+from ui.theme import CURRENT_LINE
+from viewers.text_editor import TextEditor
+import sys
+from core.w3d_parser import parse_w3d
+from viewers.w3d_viewer import W3DViewer
+from PySide6.QtWidgets import QDialog, QDialogButtonBox
+from viewers.w3d_info import W3DInfo
+from ui.secondary_browser import SecondaryBrowser
+
+
+
+from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QSizePolicy
+from PySide6.QtGui import QTextFormat
+from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QSize
+from PySide6.QtWidgets import (
+    QMainWindow,
+    QSplitter,
+    QListWidget,
+    QListWidgetItem,
+    QLabel,
+    QWidget,
+    QVBoxLayout,
+    QFileIconProvider,
+    QPlainTextEdit,
+    QTextEdit,
+    QStackedWidget,
+    QScrollArea,
+    QMenu,
+    QFileDialog,
+    QMessageBox,
+    QInputDialog,
+    QLineEdit,
+    QPushButton,
+    QCheckBox,
+    QHBoxLayout,
+    QToolBar,
+    QStyle,
+)
+from PySide6.QtGui import QAction
+from PySide6.QtGui import QIcon
+from PySide6.QtCore import QFileInfo
+from PySide6.QtGui import (
+    QShortcut,
+    QKeySequence,
+    QTextDocument,
+    QTextCursor,
+    QTextCharFormat,
+    QColor,
+    QTextFormat,
+)
+
+
+class MainWindow(QMainWindow):
+
+    def assign_w3d_texture(self, item):
+        target = self.w3d_info.texture_list.currentItem()
+        if target is None:
+            QMessageBox.information(self, "Assign Texture", "Select a texture in the W3D texture list first.")
+            return
+        browser = self.secondary_browser
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if browser.current_archive is not None:
+                data = browser.current_archive.read_file(value["entry"])
+            else:
+                data = Path(value).read_bytes()
+            self.w3d_viewer.assign_texture(target.text(), data)
+        except Exception as error:
+            QMessageBox.critical(self, "Texture Assignment Error", str(error))
+
+    def show_secondary_context_menu(self, position):
+        browser = self.secondary_browser
+        item = browser.file_browser.itemAt(position)
+        if item is None:
+            return
+        value = item.data(Qt.ItemDataRole.UserRole)
+        can_extract = False
+        can_assign = False
+        if browser.current_archive is not None:
+            can_extract = True
+            if value["type"] == "file":
+                can_assign = Path(value["entry"].name).suffix.lower() in {".dds", ".tga", ".png"}
+        else:
+            path = Path(value)
+            can_extract = path.is_file() and path.suffix.lower() == ".big"
+            can_assign = path.is_file() and path.suffix.lower() in {".dds", ".tga", ".png"}
+        can_assign = can_assign and self.preview_stack.currentWidget() == self.w3d_panel
+        if not can_extract and not can_assign:
+            return
+        browser.file_browser.setCurrentItem(item)
+        menu = QMenu(self)
+        if can_extract:
+            menu.addAction("Extract", lambda: self.extract_item(item, False, browser))
+            menu.addAction("Extract To...", lambda: self.extract_item(item, True, browser))
+        if can_assign:
+            if can_extract:
+                menu.addSeparator()
+            menu.addAction("Assign Texture", lambda: self.assign_w3d_texture(item))
+        menu.exec(browser.file_browser.viewport().mapToGlobal(position))
+
+    def extract_selected_item_to(self):
+        item = self.file_browser.currentItem()
+        if item is not None:
+            self.extract_item(item, choose_destination=True)
+
+    def delete_selected_item(self):
+        if self.current_archive is None:
+            return
+        item = self.file_browser.currentItem()
+        if item is None:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Confirm Deletion",
+            f"Delete '{item.text()}' from the archive?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.delete_item(item)
+
+    def close_archive(self):
+        if self.current_archive is None:
+            return
+        if not self.stop_text_editing():
+            return
+        if not self.confirm_archive_close():
+            return
+        self.audio_player.stop()
+        self.current_archive = None
+        self.archive_directory = ""
+        self.load_directory()
+
+    def eventFilter(self, watched, event):
+        if watched is self.image_scroll.viewport():
+            if event.type() == QEvent.Type.Resize:
+                self.fit_image()
+        return super().eventFilter(watched, event)
+
+
+    def fit_image(self):
+        if self.original_pixmap is None or self.original_pixmap.isNull():
+            return
+        available = self.image_scroll.viewport().size()
+        if available.width() <= 0 or available.height() <= 0:
+            return
+        pixmap = self.original_pixmap
+        if pixmap.width() > available.width() or pixmap.height() > available.height():
+            pixmap = pixmap.scaled(
+                available,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation
+            )
+        self.image_preview.setPixmap(pixmap)
+
+    def update_cursor_position(self):
+        cursor = self.preview.textCursor()
+        line = cursor.blockNumber() + 1
+        column = cursor.positionInBlock() + 1
+        self.cursor_position_label.setText(f"Ln {line}, Col {column}")
+
+    def get_app_icon_path(self):
+        if getattr(sys, "frozen", False):
+            return Path(sys.executable).parent.parent / "Resources" / "BigStudio.icns"
+        return Path(__file__).resolve().parent.parent / "resources" / "BigStudio.icns"
+    
+    #About
+    def show_about(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("About BigStudio")
+        dialog.setFixedWidth(420)
+        dialog.setStyleSheet("background-color: #202020; color: #E6E6E6;")
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(30, 25, 30, 20)
+        layout.setSpacing(12)
+        logo = QLabel()
+        icon = QIcon(str(self.get_app_icon_path()))
+        logo.setPixmap(icon.pixmap(128, 128))
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(logo)
+        title = QLabel("BigStudio")
+        title.setStyleSheet("font-size: 26px; font-weight: bold;")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(title)
+        version = QLabel("Version 0.1.0")
+        version.setStyleSheet("color: #999999; font-size: 12px;")
+        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(version)
+        description = QLabel(
+            "A native macOS utility for browsing, editing and managing BIG archives, "
+            "with integrated text editing, image conversion and audio playback."
+            "<br><br>Designed for CnC Generals &amp; ZH."
+        )
+        description.setWordWrap(True)
+        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(description)
+        credits = QLabel("Coded by DrDaher — Artis Ingenium")
+        credits.setStyleSheet("color: #E88A35; font-weight: bold;")
+        credits.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(credits)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons, alignment=Qt.AlignmentFlag.AlignCenter)
+        dialog.exec()
+
+    def __init__(self):
+        super().__init__()
+        self.setStyleSheet(STYLESHEET)
+        self.audio_player = AudioPlayer(self)
+        self.setWindowTitle("BigStudio")
+        self.resize(1200, 800)
+        self.current_path = Path.home()
+        self.settings = QSettings("BigStudio", "BigStudio")
+        self.extraction_path = self.settings.value(
+            "extraction_path", "", type=str
+        )
+        self.current_archive = None
+        self.archive_directory = ""
+        self.editing_entry = None
+        self.editing_path = None
+        self.original_text = ""
+        self.editing_encoding = "utf-8"
+        self.editing_newline = "\n"
+        self.icon_provider = QFileIconProvider()
+
+        # Left panel
+        self.path_label = QLabel()
+        self.path_label.setObjectName("breadcrumb")
+        self.path_label.setWordWrap(True)
+        self.path_label.setTextFormat(Qt.TextFormat.RichText)
+        self.path_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self.path_label.setOpenExternalLinks(False)
+        self.path_label.linkActivated.connect(self.navigate_breadcrumb)
+        self.path_label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.path_label.customContextMenuRequested.connect(self.show_path_menu)
+        self.file_browser = QListWidget()
+        self.file_browser.setIconSize(QSize(16, 16))
+        self.file_browser.setSpacing(0)
+        self.file_browser.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.file_browser.customContextMenuRequested.connect(
+            self.show_context_menu
+        )
+        self.file_browser.currentItemChanged.connect(
+            self.on_selection_changed
+        )
+        self.file_browser.itemDoubleClicked.connect(self.open_item)
+
+        left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.addWidget(self.path_label)
+        left_layout.addWidget(self.file_browser)
+
+        # Right panel
+        self.preview = TextEditor()
+        self.preview.setReadOnly(True)
+        self.preview.setPlainText("No file selected")
+        self.preview.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.NoWrap
+        )
+
+        font = self.preview.font()
+        font.setFamily("Menlo")
+        font.setPointSize(12)
+        self.preview.setFont(font)
+        self.highlighter = IniHighlighter(
+            self.preview.document()
+        )
+
+        # Image preview
+        self.image_preview = QLabel()
+        self.image_preview.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Ignored
+        )
+        self.original_pixmap = None
+        self.image_preview.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+        self.image_scroll = QScrollArea()
+        self.image_scroll.setWidget(self.image_preview)
+        self.image_scroll.setWidgetResizable(True)
+        self.image_scroll.viewport().installEventFilter(self)
+
+        # Preview stack
+
+        # Find bar
+        self.find_bar = QWidget()
+        self.find_layout = QHBoxLayout(self.find_bar)
+        self.find_layout.setContentsMargins(0, 0, 0, 0)
+        self.find_input = QLineEdit()
+        self.find_input.setPlaceholderText("Find...")
+        self.find_previous_button = QPushButton("↑")
+        self.find_next_button = QPushButton("↓")
+        self.find_case = QCheckBox("Match Case")
+        self.find_whole_word = QCheckBox("Whole Word")
+        self.find_count = QLabel("0 matches")
+        self.find_close_button = QPushButton("×")
+        self.find_layout.addWidget(self.find_input, 1)
+        self.find_layout.addWidget(self.find_previous_button)
+        self.find_layout.addWidget(self.find_next_button)
+        self.find_layout.addWidget(self.find_case)
+        self.find_layout.addWidget(self.find_whole_word)
+        self.find_layout.addWidget(self.find_count)
+        self.find_layout.addWidget(self.find_close_button)
+        self.find_bar.hide()
+
+        # Replace bar
+        self.replace_bar = QWidget()
+        self.replace_layout = QHBoxLayout(self.replace_bar)
+        self.replace_layout.setContentsMargins(0, 0, 0, 0)
+        self.replace_input = QLineEdit()
+        self.replace_input.setPlaceholderText("Replace with...")
+        self.replace_button = QPushButton("Replace")
+        self.replace_all_button = QPushButton("Replace All")
+        self.replace_layout.addWidget(self.replace_input, 1)
+        self.replace_layout.addWidget(self.replace_button)
+        self.replace_layout.addWidget(self.replace_all_button)
+        self.replace_bar.hide()
+        self.preview_stack = QStackedWidget()
+        self.text_panel = QWidget()
+        self.text_layout = QVBoxLayout(self.text_panel)
+        self.text_layout.setContentsMargins(0, 0, 0, 0)
+        self.text_layout.setSpacing(4)
+        self.text_layout.addWidget(self.find_bar)
+        self.text_layout.addWidget(self.replace_bar)
+        self.text_layout.addWidget(self.preview, 1)
+        self.preview_stack.addWidget(self.text_panel)
+        self.preview_stack.addWidget(self.image_scroll)
+        self.w3d_panel = QWidget()
+        w3d_layout = QVBoxLayout(self.w3d_panel)
+        w3d_layout.setContentsMargins(0, 0, 0, 0)
+        w3d_layout.setSpacing(0)
+        self.w3d_info = W3DInfo()
+        self.w3d_viewer = W3DViewer()
+        self.w3d_info.object_list.itemChanged.connect(self.toggle_w3d_object)
+        w3d_layout.addWidget(self.w3d_info)
+        w3d_layout.addWidget(self.w3d_viewer, 1)
+        self.preview_stack.addWidget(self.w3d_panel)
+        self.preview.cursorPositionChanged.connect(self.highlight_matches)
+
+        # Find and Replace connections
+        self.find_input.textChanged.connect(self.highlight_matches)
+        self.find_input.returnPressed.connect(self.find_next)
+        self.find_case.toggled.connect(self.highlight_matches)
+        self.find_whole_word.toggled.connect(self.highlight_matches)
+        self.find_next_button.clicked.connect(self.find_next)
+        self.find_previous_button.clicked.connect(self.find_previous)
+        self.find_close_button.clicked.connect(self.close_find_bar)
+        self.replace_button.clicked.connect(self.replace_current)
+        self.replace_all_button.clicked.connect(self.replace_all)
+        self.replace_input.returnPressed.connect(self.replace_current)
+        self.preview.textChanged.connect(self.highlight_matches)
+        self.preview.cursorPositionChanged.connect(self.highlight_matches)
+        self.preview_stack.currentChanged.connect(
+            self.sync_search_panel
+        )
+
+        # Resizable panels
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(left_panel)
+        self.splitter.addWidget(self.preview_stack)
+        self.secondary_browser = SecondaryBrowser()
+        self.secondary_browser.file_browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.secondary_browser.file_browser.customContextMenuRequested.connect(self.show_secondary_context_menu)
+        self.splitter.addWidget(self.secondary_browser)
+        self.splitter.setSizes([300, 600, 300])
+        self.splitter.setChildrenCollapsible(False)
+        self.setCentralWidget(self.splitter)
+
+        # Menu bar
+        menu = self.menuBar()
+        self.file_menu = menu.addMenu("File")
+        self.file_menu.addAction(
+            "New Archive...",
+            self.new_archive,
+            QKeySequence.StandardKey.New
+        )
+        self.file_menu.addAction(
+            "Open Archive...",
+            self.open_archive_dialog,
+            QKeySequence.StandardKey.Open
+        )
+        self.file_menu.addSeparator()
+        self.menu_save_action = self.file_menu.addAction(
+            "Save",
+            self.save_archive,
+            QKeySequence.StandardKey.Save
+        )
+        self.menu_save_as_action = self.file_menu.addAction(
+            "Save As...",
+            self.save_archive_as,
+            QKeySequence.StandardKey.SaveAs
+        )
+        self.file_menu.addSeparator()
+        self.menu_close_action = self.file_menu.addAction(
+            "Close Archive",
+            self.close_archive,
+            QKeySequence("Ctrl+W")
+        )
+        self.edit_menu = menu.addMenu("Edit")
+        self.menu_undo_action = self.edit_menu.addAction("Undo", self.preview.undo)
+        self.menu_redo_action = self.edit_menu.addAction("Redo", self.preview.redo)
+        self.edit_menu.addSeparator()
+        self.menu_cut_action = self.edit_menu.addAction("Cut", self.preview.cut)
+        self.menu_copy_action = self.edit_menu.addAction("Copy", self.preview.copy)
+        self.menu_paste_action = self.edit_menu.addAction("Paste", self.preview.paste)
+        self.edit_menu.aboutToShow.connect(self.update_edit_menu)
+
+        self.edit_menu.addSeparator()
+        self.menu_find_action = self.edit_menu.addAction("Find...", self.show_find_bar)
+        self.menu_replace_action = self.edit_menu.addAction("Replace...", self.show_replace_bar)
+        self.edit_menu.addSeparator()
+        self.menu_delete_action = self.edit_menu.addAction("Delete Archive Item", self.delete_selected_item)
+        self.view_menu = menu.addMenu("View")
+        self.view_menu.addAction("Parent Directory", self.go_up)
+        self.view_menu.addAction("Home Directory", self.go_home)
+        self.tools_menu = menu.addMenu("Tools")
+        self.menu_extract_action = self.tools_menu.addAction("Extract", self.extract_selected_item)
+        self.menu_extract_to_action = self.tools_menu.addAction("Extract To...", self.extract_selected_item_to)
+        self.tools_menu.addSeparator()
+        self.menu_add_action = self.tools_menu.addAction("Add Files...", self.add_files)
+        self.menu_add_folder_action = self.tools_menu.addAction("Add Folder...", self.add_folder)
+        self.tools_menu.addSeparator()
+        self.conversion_menu = self.tools_menu.addMenu("Convert to")
+        self.tools_menu.aboutToShow.connect(self.update_conversion_menu)
+        help_menu = menu.addMenu("Help")
+        about_action = QAction("About BigStudio", self)
+        about_action.setMenuRole(QAction.MenuRole.AboutRole)
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+
+        # Keyboard navigation
+        self.back_shortcut = QShortcut(
+            QKeySequence("Backspace"), self.file_browser
+        )
+        self.back_shortcut.setContext(
+            Qt.ShortcutContext.WidgetShortcut
+        )
+        self.back_shortcut.activated.connect(self.go_up)
+        self.statusBar().showMessage("Ready")
+        self.create_toolbar()
+        self.file_browser.currentItemChanged.connect(self.update_toolbar)
+        self.cursor_position_label = QLabel("Ln 1, Col 1")
+        self.cursor_position_label.setStyleSheet("color: #999999; padding-right: 8px;")
+        self.statusBar().addPermanentWidget(self.cursor_position_label)
+        self.preview.cursorPositionChanged.connect(self.update_cursor_position)
+        self.load_directory()
+        self.update_toolbar()
+        self.enter_shortcut = QShortcut(
+            QKeySequence("Return"), self.file_browser
+
+        )
+        self.enter_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.enter_shortcut.activated.connect(self.open_selected_item)
+        self.keypad_enter_shortcut = QShortcut(
+            QKeySequence("Enter"), self.file_browser
+
+        )
+        self.keypad_enter_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.keypad_enter_shortcut.activated.connect(self.open_selected_item)
+
+        # Find and Replace shortcuts
+        self.find_shortcut = QShortcut(
+            QKeySequence.StandardKey.Find, self
+        )
+        self.find_shortcut.activated.connect(self.show_find_bar)
+        self.find_next_shortcut = QShortcut(
+            QKeySequence.StandardKey.FindNext, self
+        )
+        self.find_next_shortcut.activated.connect(self.find_next)
+        self.find_previous_shortcut = QShortcut(
+            QKeySequence.StandardKey.FindPrevious, self
+        )
+        self.find_previous_shortcut.activated.connect(self.find_previous)
+        self.replace_shortcut = QShortcut(
+            QKeySequence("Ctrl+Alt+F"), self
+        )
+        self.replace_shortcut.activated.connect(self.show_replace_bar)
+        self.find_escape_shortcut = QShortcut(
+            QKeySequence("Escape"), self.text_panel
+        )
+        self.find_escape_shortcut.setContext(
+            Qt.ShortcutContext.WidgetWithChildrenShortcut
+        )
+        self.find_escape_shortcut.activated.connect(self.close_find_bar)
+        self.extract_shortcut = QShortcut(QKeySequence("Ctrl+E"), self.file_browser)
+        self.extract_shortcut.activated.connect(self.extract_selected_item)
+
+        #Delete shortcut
+        self.delete_shortcut = QShortcut(
+            QKeySequence("Delete"), self.file_browser
+        )
+        self.delete_shortcut.setContext(
+            Qt.ShortcutContext.WidgetShortcut
+        )
+        self.delete_shortcut.activated.connect(self.delete_selected_item)
+        self.restoreGeometry(
+            self.settings.value("window_geometry", b"")
+        )
+        self.splitter.restoreState(
+            self.settings.value("splitter_state", b"")
+        )
+
+
+    def skip_single_folders(self):
+        while True:
+            prefix = self.archive_directory
+            if prefix:
+                prefix += "/"
+            directories = set()
+            has_files = False
+            for entry in self.current_archive.entries:
+                if not entry.name.startswith(prefix):
+                    continue
+                relative = entry.name[len(prefix):]
+                if "/" in relative:
+                    directories.add(relative.split("/", 1)[0])
+                else:
+                    has_files = True
+            if has_files or len(directories) != 1:
+                break
+            self.archive_directory = prefix + next(iter(directories))
+
+    def show_path_menu(self, position):
+        menu = QMenu(self)
+        if self.current_archive is not None:
+            path = str(self.current_archive.path)
+            if self.archive_directory:
+                path += "/" + self.archive_directory
+        else:
+            path = str(self.current_path)
+        menu.addAction(
+            "Copy Path",
+            lambda: QApplication.clipboard().setText(path)
+        )
+        menu.exec(self.path_label.mapToGlobal(position))
+
+    def navigate_breadcrumb(self, link):
+        target = self.breadcrumb_targets[int(link)]
+        self.audio_player.stop()
+        if not self.stop_text_editing():
+            return
+        if isinstance(target, Path):
+            if self.current_archive is not None:
+                if not self.confirm_archive_close():
+                    return
+            self.current_archive = None
+            self.archive_directory = ""
+            self.current_path = target
+            self.load_directory()
+        else:
+            self.archive_directory = target.removeprefix("archive:")
+            self.load_archive_directory()        
+
+
+    def update_breadcrumb(self):
+        segments = []
+        path = self.current_path
+        for directory in reversed([path, *path.parents]):
+            segments.append((directory.name or "/", directory))
+        if self.current_archive is not None:
+            segments.append((self.current_archive.path.name, "archive:"))
+            parts = self.archive_directory.split("/")
+            for index, part in enumerate(parts):
+                if part:
+                    target = "/".join(parts[:index + 1])
+                    segments.append((part, f"archive:{target}"))
+        self.breadcrumb_targets = []
+        labels = []
+        for index, (name, target) in enumerate(segments):
+            self.breadcrumb_targets.append(target)
+            name = escape(name)
+            if index == len(segments) - 1:
+                labels.append(f'<span style="color:{ACCENT};">{name}</span>')
+            else:
+                labels.append(
+                    f'<a href="{index}" style="color:{TEXT};'
+                    f'text-decoration:none;">{name}</a>'
+                )
+        separator = f'<span style="color:{SECONDARY_TEXT};"> › </span>'
+        self.path_label.setText(separator.join(labels))
+
+    def load_archive_directory(self):
+        self.audio_player.stop()
+        self.file_browser.clear()
+        prefix = self.archive_directory
+        if prefix:
+            prefix += "/"
+        self.update_breadcrumb()
+        directories = set()
+        files = []
+        for entry in self.current_archive.entries:
+            if not entry.name.startswith(prefix):
+                continue
+            relative = entry.name[len(prefix):]
+            if "/" in relative:
+                directories.add(relative.split("/", 1)[0])
+            else:
+                files.append(entry)
+        for directory in sorted(directories, key=str.lower):
+            item = QListWidgetItem(directory)
+            item.setIcon(file_icon(directory, is_directory=True))
+            item.setData(Qt.ItemDataRole.UserRole, {
+                "type": "directory",
+                "path": prefix + directory
+            })
+            self.file_browser.addItem(item)
+        for entry in sorted(files, key=lambda e: e.name.lower()):
+            item = QListWidgetItem(entry.name.split("/")[-1])
+            item.setIcon(file_icon(entry.name))
+            item.setData(Qt.ItemDataRole.UserRole, {
+                "type": "file",
+                "entry": entry
+            })
+            self.file_browser.addItem(item)
+        self.preview_stack.setCurrentWidget(self.text_panel)
+        self.image_preview.clear()
+        self.highlighter.setDocument(None)
+        self.preview.setPlainText("No file selected")
+        self.statusBar().showMessage(
+            f"{self.current_archive.path.name} | "
+            f"{self.file_browser.count()} items"
+        )   
+        self.file_browser.setFocus()
+        self.update_toolbar()
+
+    def create_toolbar(self):
+        self.toolbar = QToolBar("Main Toolbar", self)
+        self.toolbar.setMovable(False)
+        self.toolbar.setFloatable(False)
+        self.toolbar.setIconSize(QSize(24, 24))
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.addToolBar(self.toolbar)
+        self.up_action = QAction(
+            toolbar_icon("up"),
+            "Parent Directory",
+            self
+        )
+        self.up_action.setToolTip("Parent Directory (Backspace)")
+        self.up_action.triggered.connect(self.go_up)
+        self.toolbar.addAction(self.up_action)
+        self.home_action = QAction(
+            toolbar_icon("home"),
+            "Home",
+            self
+        )
+        self.home_action.setToolTip("Go to Home Directory")
+        self.home_action.triggered.connect(self.go_home)
+        self.toolbar.addAction(self.home_action)
+        self.open_action = QAction(
+            toolbar_icon("open"),
+            "Open Archive",
+            self
+        )
+        self.open_action.setToolTip("Open BIG Archive")
+        self.open_action.triggered.connect(self.open_archive_dialog)
+        self.toolbar.addAction(self.open_action)
+        self.toolbar.addSeparator()
+        self.new_action = QAction(
+            toolbar_icon("new"),
+            "New Archive",
+            self
+        )
+        self.new_action.setToolTip("New BIG Archive (⌘+N)")
+        self.new_action.triggered.connect(self.new_archive)
+        self.toolbar.addAction(self.new_action)
+        self.save_action = QAction(
+            toolbar_icon("save"),
+            "Save",
+            self
+        )
+        self.save_action.setToolTip("Save Changes (⌘+S)")
+        self.save_action.triggered.connect(self.save_archive)
+        self.toolbar.addAction(self.save_action)
+        self.toolbar.addSeparator()
+        self.extract_action = QAction(
+            toolbar_icon("extract"),
+            "Extract",
+            self
+        )
+        self.extract_action.setToolTip("Extract Selected Item (⌘+E)")
+        self.extract_action.triggered.connect(self.extract_selected_item)
+        self.toolbar.addAction(self.extract_action)
+        self.add_action = QAction(
+            toolbar_icon("add_file"),
+            "Add Files",
+            self
+        )
+        self.add_action.setToolTip("Add Files to Archive")
+        self.add_action.triggered.connect(self.add_files)
+        self.toolbar.addAction(self.add_action)
+        self.add_folder_action = QAction(
+            toolbar_icon("add_folder"),
+            "Add Folder",
+            self
+        )
+        self.add_folder_action.setToolTip("Add Folder to Archive")
+        self.add_folder_action.triggered.connect(self.add_folder)
+        self.toolbar.addAction(self.add_folder_action)
+
+    def update_edit_menu(self):
+        visible = self.preview_stack.currentWidget() == self.text_panel
+        editable = visible and not self.preview.isReadOnly()
+        selected = visible and self.preview.textCursor().hasSelection()
+        self.menu_undo_action.setEnabled(editable and self.preview.document().isUndoAvailable())
+        self.menu_redo_action.setEnabled(editable and self.preview.document().isRedoAvailable())
+        self.menu_cut_action.setEnabled(editable and selected)
+        self.menu_copy_action.setEnabled(selected)
+        self.menu_paste_action.setEnabled(editable and self.preview.canPaste())
+        self.menu_find_action.setEnabled(visible)
+        self.menu_replace_action.setEnabled(editable)
+
+    def update_toolbar(self):
+        in_archive = self.current_archive is not None
+        item = self.file_browser.currentItem()
+        can_extract = False
+        if item is not None:
+            if in_archive:
+                can_extract = True
+            else:
+                value = item.data(Qt.ItemDataRole.UserRole)
+                path = Path(value)
+                can_extract = path.is_file() and path.suffix.lower() == ".big"
+        self.save_action.setEnabled(in_archive or not self.preview.isReadOnly())
+        self.extract_action.setEnabled(can_extract)
+        self.add_action.setEnabled(in_archive)
+        self.add_folder_action.setEnabled(in_archive)
+        self.menu_save_action.setEnabled(
+            in_archive or not self.preview.isReadOnly()
+        )
+        self.menu_save_as_action.setEnabled(in_archive)
+        self.menu_close_action.setEnabled(in_archive) 
+        self.menu_extract_action.setEnabled(can_extract)
+        self.menu_extract_to_action.setEnabled(can_extract)
+        self.menu_add_action.setEnabled(in_archive)
+        self.menu_add_folder_action.setEnabled(in_archive)
+        self.menu_delete_action.setEnabled(
+            in_archive and item is not None
+        )   
+
+    def load_directory(self):
+        self.audio_player.stop()
+        self.file_browser.clear()
+        self.update_breadcrumb()
+        try:
+            entries = sorted(
+                self.current_path.iterdir(),
+                key=lambda p: (not p.is_dir(), p.name.lower())
+            )
+            for entry in entries:
+                # Hide hidden files
+                if entry.name.startswith("."):
+                    continue
+                item = QListWidgetItem(entry.name)
+                item.setData(Qt.ItemDataRole.UserRole, str(entry))
+                item.setIcon(file_icon(entry.name, entry.is_dir()))
+                self.file_browser.addItem(item)
+            self.preview_stack.setCurrentWidget(self.text_panel)
+            self.image_preview.clear()
+            self.highlighter.setDocument(None)
+            self.preview.setPlainText("No file selected")
+            self.statusBar().showMessage(
+                f"{self.file_browser.count()} items"
+            )
+            self.file_browser.setFocus()
+            self.update_toolbar()
+        except OSError as error:
+            self.statusBar().showMessage(str(error))
+
+
+    def stop_text_editing(self):
+        if not self.confirm_text_close():
+            return False
+        self.editing_entry = None
+        self.editing_path = None
+        self.original_text = ""
+        self.preview.setReadOnly(True)
+        self.update_toolbar()
+        self.replace_bar.hide()
+        self.statusBar().showMessage("Ready")
+        return True
+    
+    def confirm_text_close(self):
+        if self.editing_entry is None and self.editing_path is None:
+            return True
+        if self.preview.toPlainText() == self.original_text:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Unsaved Text Changes",
+            "Do you want to keep your text changes?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save
+        )
+        if answer == QMessageBox.StandardButton.Save:
+            return self.apply_text_changes()
+        if answer == QMessageBox.StandardButton.Discard:
+            self.preview.setPlainText(self.original_text)
+            return True
+        return False
+    
+    def apply_text_changes(self):
+
+        if self.editing_entry is None and self.editing_path is None:
+
+            return True
+
+        if self.preview.toPlainText() == self.original_text:
+
+            return True
+
+        try:
+
+            data = self.encode_edited_text()
+
+            if self.editing_entry is not None:
+
+                self.current_archive.replace_file(
+
+                    self.editing_entry, data
+
+                )
+
+            else:
+
+                self.editing_path.write_bytes(data)
+
+            self.original_text = self.preview.toPlainText()
+
+            self.statusBar().showMessage("Text changes applied", 3000)
+
+            return True
+
+        except Exception as error:
+
+            QMessageBox.critical(self, "Editing Error", str(error))
+
+            return False
+        
+    def encode_edited_text(self):
+
+        text = self.preview.toPlainText()
+
+        text = text.replace("\n", self.editing_newline)
+
+        data = text.encode(self.editing_encoding)
+
+        if self.editing_encoding == "utf-16-le":
+
+            data = b"\xff\xfe" + data
+
+        elif self.editing_encoding == "utf-16-be":
+
+            data = b"\xfe\xff" + data
+
+        return data
+    
+    def detect_text_format(self, data):
+
+        if data.startswith(b"\xff\xfe"):
+
+            encoding = "utf-16-le"
+
+        elif data.startswith(b"\xfe\xff"):
+
+            encoding = "utf-16-be"
+
+        elif data.startswith(b"\xef\xbb\xbf"):
+
+            encoding = "utf-8-sig"
+
+        else:
+
+            try:
+
+                data.decode("utf-8")
+
+                encoding = "utf-8"
+
+            except UnicodeDecodeError:
+
+                encoding = "cp1252"
+
+        text = data.decode(encoding)
+
+        if "\r\n" in text:
+
+            newline = "\r\n"
+
+        elif "\r" in text:
+
+            newline = "\r"
+
+        else:
+
+            newline = "\n"
+
+        return encoding, newline
+    
+    def start_text_editing(self, item):
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if self.current_archive is not None:
+                entry = value["entry"]
+                path = None
+                data = self.current_archive.read_file(entry)
+            else:
+                entry = None
+                path = Path(value)
+                data = path.read_bytes()
+            encoding, newline = self.detect_text_format(data)
+            text = data.decode(encoding)
+            if encoding in {"utf-16-le", "utf-16-be"}:
+                text = text.removeprefix("\ufeff")
+        except Exception as error:
+            QMessageBox.critical(self, "Editing Error", str(error))
+            return
+        self.editing_entry = entry
+        self.editing_path = path
+        self.editing_encoding = encoding
+        self.editing_newline = newline
+        self.preview_item(item)
+        self.preview.setPlainText(text)
+        self.original_text = self.preview.toPlainText()
+        self.preview.setReadOnly(False)
+        self.update_toolbar()
+        self.preview.setFocus()
+        self.statusBar().showMessage("Editing file")
+
+
+    def open_selected_item(self):
+
+        item = self.file_browser.currentItem()
+
+        if item is not None:
+
+            self.open_item(item)
+
+    def play_audio_item(self, item):
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if self.current_archive is not None:
+                entry = value["entry"]
+                data = self.current_archive.read_file(entry)
+            else:
+                data = Path(value).read_bytes()
+            self.audio_player.play(data)
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Audio Playback Error",
+                str(error)
+            )
+
+    def open_archive_dialog(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open BIG Archive",
+            str(self.current_path),
+            "BIG Archives (*.big *.BIG)"
+        )
+        if not filename:
+            return
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is not None:
+            if not self.confirm_archive_close():
+                return
+        try:
+            path = Path(filename)
+            archive = BigArchive(path)
+            self.current_archive = archive
+            self.current_path = path.parent
+            self.archive_directory = ""
+            self.skip_single_folders()
+            self.load_archive_directory()
+        except Exception as error:
+            QMessageBox.critical(self, "Open Archive Error", str(error))        
+
+    def open_item(self, item):
+        if not self.stop_text_editing():
+            return
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+        if self.current_archive is not None:
+            is_ini = (
+                value["type"] == "file"
+                and Path(value["entry"].name).suffix.lower() == ".ini"
+            )
+        else:
+            path = Path(value)
+            is_ini = path.is_file() and path.suffix.lower() == ".ini"
+        self.highlighter.setDocument(
+            self.preview.document() if is_ini else None
+        )
+
+        if self.current_archive is not None:
+            if value["type"] == "directory":
+                self.archive_directory = value["path"]
+                self.skip_single_folders()
+                self.load_archive_directory()
+            elif value["type"] == "file":
+                extension = Path(value["entry"].name).suffix.lower()
+                if extension in {".wav", ".mp3"}:
+                    self.play_audio_item(item)
+                elif extension in {".ini", ".txt", ".str", ".xml"}:
+                    self.start_text_editing(item)
+            return
+
+        path = Path(value)
+        if path.is_file() and path.suffix.lower() in {
+            ".wav", ".mp3"
+        }:
+            self.play_audio_item(item)
+            return
+        if path.is_file() and path.suffix.lower() in {
+            ".ini", ".txt", ".str", ".xml"
+        }:
+            self.start_text_editing(item)
+            return
+        if path.is_dir():
+            self.current_path = path
+            self.load_directory()
+        elif path.suffix.lower() == ".big":
+            try:
+                self.current_archive = BigArchive(path)
+                self.archive_directory = ""
+                self.skip_single_folders()
+                self.load_archive_directory()
+            except Exception as error:
+                self.statusBar().showMessage(str(error))
+
+    def on_selection_changed(self, current, previous):
+
+        if not self.stop_text_editing():
+
+            self.file_browser.blockSignals(True)
+
+            self.file_browser.setCurrentItem(previous)
+
+            self.file_browser.blockSignals(False)
+
+            self.preview.setFocus()
+
+            return
+
+        self.preview_item(current)
+
+    def load_w3d_file_texture(self, name, folder):
+        stem = Path(name).stem.casefold()
+        folders = [folder, folder.parent / "Textures"]
+        for directory in folders:
+            if not directory.is_dir():
+                continue
+            for path in directory.iterdir():
+                if path.is_file() and path.stem.casefold() == stem:
+                    if path.suffix.lower() in {".dds", ".tga", ".png"}:
+                        return path.read_bytes()
+        return None
+
+    def load_w3d_archive_texture(self, name):
+        if self.current_archive is None:
+            return None
+        stem = Path(name).stem.casefold()
+        for entry in self.current_archive.entries:
+            path = Path(entry.name.replace("\\", "/"))
+            if path.stem.casefold() == stem:
+                if path.suffix.lower() in {".dds", ".tga", ".png"}:
+                    return self.current_archive.read_file(entry)
+        return None
+
+    def toggle_w3d_object(self, item):
+        index = item.data(Qt.ItemDataRole.UserRole)
+        visible = item.checkState() == Qt.CheckState.Checked
+        self.w3d_viewer.set_object_visible(index, visible)
+
+    def preview_w3d(self, data, texture_loader=None):
+        try:
+            model = parse_w3d(data)
+            self.w3d_info.set_model(model)
+            self.w3d_viewer.set_model(model, texture_loader)
+            self.preview_stack.setCurrentWidget(self.w3d_panel)
+        except Exception as error:
+            self.w3d_viewer.clear()
+            self.preview_stack.setCurrentWidget(self.text_panel)
+            self.preview.setPlainText(f"W3D preview failed:\n{error}")
+
+    def preview_item(self, item):
+        self.audio_player.stop()
+        self.w3d_viewer.clear()
+        self.preview.setReadOnly(True)
+        self.preview_stack.setCurrentWidget(self.text_panel)
+        self.image_preview.clear()
+        self.original_pixmap = None
+        if item is None:
+            return
+        text_extensions = {".ini", ".txt", ".str", ".xml"}
+        image_extensions = {".dds", ".tga", ".png"}
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if self.current_archive is not None:
+                if value["type"] == "directory":
+                    self.preview.setPlainText(
+                        f"Folder\n\n{value['path']}"
+                    )
+                    return
+                entry = value["entry"]
+                extension = Path(entry.name).suffix.lower()
+                if extension == ".w3d":
+                    data = self.current_archive.read_file(entry)
+                    self.preview_w3d(data, self.load_w3d_archive_texture)
+                elif extension in image_extensions:
+                    data = self.current_archive.read_file(entry)
+                    pixmap = load_image(data)
+                    self.original_pixmap = pixmap
+                    self.preview_stack.setCurrentWidget(
+                        self.image_scroll
+                    )
+                    self.fit_image()
+                elif extension in text_extensions:
+                    data = self.current_archive.read_file(entry)
+                    self.preview.setPlainText(self.decode_text(data))
+                    self.highlighter.rehighlight()
+                else:
+                    self.preview.setPlainText(
+                        f"{entry.name}\n\n"
+                        f"Size: {entry.size:,} bytes"
+                    )
+            else:
+                path = Path(value)
+                if path.is_dir():
+                    self.preview.setPlainText(
+                        f"Folder\n\n{path.name}"
+                    )
+                elif path.suffix.lower() == ".w3d":
+                    self.preview_w3d(
+                        path.read_bytes(),
+                        lambda name: self.load_w3d_file_texture(name, path.parent)
+                    )
+                elif path.suffix.lower() in image_extensions:
+                    pixmap = load_image(path.read_bytes())
+                    self.original_pixmap = pixmap
+                    self.preview_stack.setCurrentWidget(
+                        self.image_scroll
+                    )
+                    self.fit_image()
+                elif path.suffix.lower() in text_extensions:
+                    self.preview.setPlainText(
+                        self.decode_text(path.read_bytes())
+                    )
+                else:
+                    self.preview.setPlainText(
+                        f"{path.name}\n\n"
+                        f"Type: {path.suffix}\n"
+                        f"Size: {path.stat().st_size:,} bytes"
+                    )
+        except Exception as error:
+            self.preview_stack.setCurrentWidget(self.text_panel)
+            self.preview.setPlainText(str(error))
+
+
+    def get_find_flags(self, backward=False):
+
+        flags = QTextDocument.FindFlag(0)
+
+        if self.find_case.isChecked():
+
+            flags |= QTextDocument.FindFlag.FindCaseSensitively
+
+        if self.find_whole_word.isChecked():
+
+            flags |= QTextDocument.FindFlag.FindWholeWords
+
+        if backward:
+
+            flags |= QTextDocument.FindFlag.FindBackward
+
+        return flags
+     
+    def find_next(self):
+
+        self.find_text(backward=False)
+
+    def find_previous(self):
+
+        self.find_text(backward=True)
+
+    def find_text(self, backward=False):
+
+        if self.preview_stack.currentWidget() != self.text_panel:
+
+            return
+
+        query = self.find_input.text()
+
+        if not query:
+
+            return
+
+        flags = self.get_find_flags(backward)
+
+        if not self.preview.find(query, flags):
+
+            cursor = self.preview.textCursor()
+
+            if backward:
+
+                cursor.movePosition(QTextCursor.MoveOperation.End)
+
+            else:
+
+                cursor.movePosition(QTextCursor.MoveOperation.Start)
+
+            self.preview.setTextCursor(cursor)
+
+            self.preview.find(query, flags)
+
+        self.preview.ensureCursorVisible()
+     
+
+    def highlight_matches(self):
+        selections = []
+        current_line = QTextEdit.ExtraSelection()
+        current_line.cursor = self.preview.textCursor()
+        current_line.cursor.clearSelection()
+        current_line.format.setBackground(QColor(CURRENT_LINE))
+        current_line.format.setProperty(
+            QTextFormat.Property.FullWidthSelection, True
+        )
+        selections.append(current_line)
+        query = self.find_input.text()
+        count = 0
+        if query and self.find_bar.isVisible():
+            document = self.preview.document()
+            cursor = QTextCursor(document)
+            flags = self.get_find_flags()
+            while True:
+                cursor = document.find(query, cursor, flags)
+                if cursor.isNull():
+                    break
+                selection = QTextEdit.ExtraSelection()
+                selection.cursor = cursor
+                selection.format.setBackground(QColor("#66552A"))
+                selection.format.setForeground(QColor("#FFFFFF"))
+                selections.append(selection)
+                count += 1
+        self.preview.setExtraSelections(selections)
+        self.find_count.setText(
+            f"{count} match" if count == 1 else f"{count} matches"
+        )
+
+    def replace_current(self):
+
+        if self.preview.isReadOnly():
+
+            return
+
+        query = self.find_input.text()
+
+        if not query:
+
+            return
+
+        cursor = self.preview.textCursor()
+
+        document = self.preview.document()
+
+        match = document.find(
+
+            query,
+
+            cursor.selectionStart(),
+
+            self.get_find_flags()
+
+        )
+
+        if (
+
+            match.isNull()
+
+            or match.selectionStart() != cursor.selectionStart()
+
+            or match.selectionEnd() != cursor.selectionEnd()
+
+        ):
+
+            self.find_next()
+
+            return
+
+        cursor.insertText(self.replace_input.text())
+
+        self.preview.setTextCursor(cursor)
+
+        self.highlight_matches()
+
+        self.find_next()
+
+    def replace_all(self):
+
+        if self.preview.isReadOnly():
+
+            return
+
+        query = self.find_input.text()
+
+        if not query:
+
+            return
+
+        replacement = self.replace_input.text()
+
+        document = self.preview.document()
+
+        flags = self.get_find_flags()
+
+        cursor = QTextCursor(document)
+
+        cursor.beginEditBlock()
+
+        count = 0
+
+        while True:
+
+            match = document.find(query, cursor, flags)
+
+            if match.isNull():
+
+                break
+
+            match.insertText(replacement)
+
+            cursor.setPosition(match.position())
+
+            count += 1
+
+        cursor.endEditBlock()
+
+        self.highlight_matches()
+
+        self.statusBar().showMessage(
+
+            f"{count} occurrences replaced", 3000
+
+        )
+    def sync_search_panel(self):
+        if self.preview_stack.currentWidget() != self.text_panel:
+            self.find_bar.hide()
+            self.replace_bar.hide()
+            self.preview.setExtraSelections([])
+        else:
+            self.highlight_matches()
+
+    def show_find_bar(self):
+        if self.preview_stack.currentWidget() != self.text_panel:
+            return
+        self.find_bar.show()
+        self.replace_bar.hide()
+        self.find_input.setFocus()
+        self.find_input.selectAll()
+        self.highlight_matches()
+
+    def show_replace_bar(self):
+
+        if self.preview_stack.currentWidget() != self.text_panel:
+
+            return
+
+        if self.preview.isReadOnly():
+
+            return
+
+        self.find_bar.show()
+
+        self.replace_bar.show()
+
+        self.find_input.setFocus()
+
+        self.find_input.selectAll()
+
+    def close_find_bar(self):
+
+        self.find_bar.hide()
+
+        self.replace_bar.hide()
+
+        self.preview.setExtraSelections([])
+
+        self.preview.setFocus()
+
+    def decode_text(self, data):
+
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+
+            return data.decode("utf-16")
+
+        try:
+
+            return data.decode("utf-8-sig")
+
+        except UnicodeDecodeError:
+
+            return data.decode("cp1252", errors="replace")   
+
+    def convert_image_item(self, item, target_format):
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        try:
+
+            if self.current_archive is not None:
+
+                entry = value["entry"]
+
+                source_name = Path(entry.name).name
+
+                data = self.current_archive.read_file(entry)
+
+            else:
+
+                path = Path(value)
+
+                source_name = path.name
+
+                data = path.read_bytes()
+
+            output_name = Path(source_name).with_suffix(
+
+                f".{target_format.lower()}"
+
+            )
+
+            filename, _ = QFileDialog.getSaveFileName(
+
+                self,
+
+                f"Convert to {target_format.upper()}",
+
+                str(self.current_path / output_name),
+
+                f"{target_format.upper()} Images (*.{target_format.lower()})"
+
+            )
+
+            if not filename:
+
+                return
+
+            output_path = Path(filename)
+
+            if output_path.suffix.lower() != f".{target_format.lower()}":
+
+                output_path = output_path.with_suffix(
+
+                    f".{target_format.lower()}"
+
+                )
+
+            if output_path.exists() and output_path != Path(filename):
+
+                QMessageBox.warning(
+
+                    self,
+
+                    "Conversion",
+
+                    "The output file already exists."
+
+                )
+
+                return
+
+            compression = None
+
+            if target_format.upper() == "DDS":
+
+                choice, accepted = QInputDialog.getItem(
+
+                    self,
+
+                    "DDS Compression",
+
+                    "Select compression format:",
+
+                    [
+
+                        "Uncompressed RGBA",
+
+                        "DXT1",
+
+                        "DXT3",
+
+                        "DXT5"
+
+                    ],
+
+                    3,
+
+                    False
+
+                )
+
+                if not accepted:
+
+                    return
+
+                if choice != "Uncompressed RGBA":
+
+                    compression = choice
+
+            mipmaps = False
+
+            if target_format.upper() == "DDS":
+
+                answer = QMessageBox.question(
+
+                    self,
+
+                    "DDS Mipmaps",
+
+                    "Generate mipmaps?",
+
+                    QMessageBox.StandardButton.Yes
+
+                    | QMessageBox.StandardButton.No
+
+                    | QMessageBox.StandardButton.Cancel,
+
+                    QMessageBox.StandardButton.Yes
+
+                )
+
+                if answer == QMessageBox.StandardButton.Cancel:
+
+                    return
+
+                mipmaps = answer == QMessageBox.StandardButton.Yes
+
+            convert_image(
+
+                data,
+
+                output_path,
+
+                compression,
+
+                mipmaps=mipmaps
+
+            )
+
+            self.statusBar().showMessage(
+
+                f"Image converted to {target_format.upper()}", 3000
+
+            )
+
+        except Exception as error:
+
+            QMessageBox.critical(
+
+                self, "Conversion Error", str(error)
+
+            )
+    def extract_selected_item(self):
+        item = self.file_browser.currentItem()
+        if item is not None:
+            self.extract_item(item)        
+
+    def extract_item(self, item, choose_destination=False, browser=None):
+        value = item.data(Qt.ItemDataRole.UserRole)
+        archive = self.current_archive if browser is None else browser.current_archive
+        whole_archive = archive is None
+        try:
+            if whole_archive:
+                path = Path(value)
+                if not path.is_file() or path.suffix.lower() != ".big":
+                    return
+                archive = BigArchive(path)
+            destination = self.extraction_path
+            if choose_destination or not destination:
+                destination = QFileDialog.getExistingDirectory(
+                    self,
+                    "Select Extraction Directory",
+                    destination or str(Path.home())
+                )
+                if not destination:
+                    return
+                if not choose_destination:
+                    self.extraction_path = destination
+                    self.settings.setValue(
+                        "extraction_path", destination
+                    )
+            destination = Path(destination).resolve()
+            if whole_archive:
+                entries = archive.entries
+            elif value["type"] == "file":
+                entries = [value["entry"]]
+            else:
+                prefix = value["path"] + "/"
+                entries = [
+                    entry
+                    for entry in archive.entries
+                    if entry.name.startswith(prefix)
+                ]
+            overwrite_all = False
+            skip_all = False    
+            for entry in entries:
+                if whole_archive:
+                    relative_path = Path(entry.name)
+                elif value["type"] == "file":
+                    relative_path = Path(entry.name).name
+                else:
+                    relative_path = entry.name[len(prefix):]
+                    relative_path = (
+                        Path(value["path"]).name / Path(relative_path)
+                    )
+                output_path = (destination / relative_path).resolve()
+                if not output_path.is_relative_to(destination):
+                    raise ValueError(f"Unsafe archive path: {entry.name}")
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                if output_path.exists():
+                    if skip_all:
+                        continue
+                    if not overwrite_all:
+                        answer = QMessageBox.question(
+                            self,
+                            "Confirm Overwrite",
+                            f"{output_path.name} already exists.\n"
+                            "Do you want to overwrite it?",
+                            QMessageBox.StandardButton.Yes |
+                            QMessageBox.StandardButton.YesToAll |
+                            QMessageBox.StandardButton.No |
+                            QMessageBox.StandardButton.NoToAll |
+                            QMessageBox.StandardButton.Cancel,
+                            QMessageBox.StandardButton.No
+                        )
+                        if answer == QMessageBox.StandardButton.Cancel:
+                            return
+                        if answer == QMessageBox.StandardButton.No:
+                            continue
+                        if answer == QMessageBox.StandardButton.NoToAll:
+                            skip_all = True
+                            continue
+                        if answer == QMessageBox.StandardButton.YesToAll:
+                            overwrite_all = True
+                data = archive.read_file(entry)
+                output_path.write_bytes(data)
+        except Exception as error:
+            QMessageBox.critical(
+                self, "Extraction Error", str(error)
+            )
+
+
+
+    def delete_item(self, item):
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is None:
+            return
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if value["type"] == "file":
+                self.current_archive.delete_file(value["entry"])
+            else:
+                self.current_archive.delete_folder(value["path"])
+            self.load_archive_directory()
+        except Exception as error:
+            QMessageBox.critical(self, "Deletion Error", str(error))
+            
+        
+
+    def rename_item(self, item):
+        if not self.stop_text_editing():
+
+            return
+
+        if self.current_archive is None:
+
+            return
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        new_name, accepted = QInputDialog.getText(
+
+            self,
+
+            "Rename",
+
+            "New name:",
+
+            text=item.text()
+
+        )
+
+        if not accepted or new_name == item.text():
+
+            return
+
+        try:
+
+            if value["type"] == "file":
+
+                self.current_archive.rename_file(
+
+                    value["entry"], new_name
+
+                )
+
+            else:
+
+                self.current_archive.rename_folder(
+
+                    value["path"], new_name
+
+                )
+
+            self.load_archive_directory()
+
+        except Exception as error:
+
+            QMessageBox.critical(self, "Rename Error", str(error))
+
+    def replace_item(self, item):
+        if not self.stop_text_editing():
+
+            return
+
+        if self.current_archive is None:
+
+            return
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        if value["type"] != "file":
+
+            return
+
+        filename, _ = QFileDialog.getOpenFileName(
+
+            self,
+
+            "Select Replacement File"
+
+        )
+
+        if not filename:
+
+            return
+
+        try:
+
+            data = Path(filename).read_bytes()
+
+            self.current_archive.replace_file(
+
+                value["entry"], data
+
+            )
+
+            self.preview_item(item)
+
+        except Exception as error:
+
+            QMessageBox.critical(self, "Replacement Error", str(error))
+
+    def add_files(self):
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is None:
+            return
+        filenames, _ = QFileDialog.getOpenFileNames(
+            self, "Select Files to Add"
+        )
+        if not filenames:
+            return
+        replace_all = False
+        skip_all = False
+        try:
+            for filename in filenames:
+                path = Path(filename)
+                name = (
+                    f"{self.archive_directory}/{path.name}"
+                    if self.archive_directory
+                    else path.name
+                )
+                existing = next(
+                    (entry for entry in self.current_archive.entries
+                    if entry.name.casefold() == name.casefold()),
+                    None
+                )
+                if existing is not None:
+                    if skip_all:
+                        continue
+                    if not replace_all:
+                        answer = QMessageBox.question(
+                            self,
+                            "Confirm Replacement",
+                            f"{name} already exists.\n"
+                            "Do you want to replace it?",
+                            QMessageBox.StandardButton.Yes |
+                            QMessageBox.StandardButton.YesToAll |
+                            QMessageBox.StandardButton.No |
+                            QMessageBox.StandardButton.NoToAll |
+                            QMessageBox.StandardButton.Cancel,
+                            QMessageBox.StandardButton.No
+                        )
+                        if answer == QMessageBox.StandardButton.Cancel:
+                            break
+                        if answer == QMessageBox.StandardButton.No:
+                            continue
+                        if answer == QMessageBox.StandardButton.NoToAll:
+                            skip_all = True
+                            continue
+                        if answer == QMessageBox.StandardButton.YesToAll:
+                            replace_all = True
+                    self.current_archive.replace_file(
+                        existing, path.read_bytes()
+                    )
+                else:
+                    self.current_archive.add_file(
+                        name, path.read_bytes()
+                    )
+        except Exception as error:
+            QMessageBox.critical(self, "Addition Error", str(error))
+        self.load_archive_directory()
+
+
+    def add_folder(self):
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is None:
+            return
+        directory = QFileDialog.getExistingDirectory(
+            self, "Select Folder to Add"
+        )
+        if not directory:
+            return
+        folder = Path(directory)
+        replace_all = False
+        skip_all = False
+        try:
+            for path in folder.rglob("*"):
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(folder.parent).as_posix()
+                name = (
+                    f"{self.archive_directory}/{relative}"
+                    if self.archive_directory
+                    else relative
+                )
+                existing = next(
+                    (entry for entry in self.current_archive.entries
+                     if entry.name.casefold() == name.casefold()),
+                    None
+                )
+                if existing is not None:
+                    if skip_all:
+                        continue
+                    if not replace_all:
+                        answer = QMessageBox.question(
+                            self,
+                            "Confirm Replacement",
+                            f"{name} already exists.\n"
+                            "Do you want to replace it?",
+                            QMessageBox.StandardButton.Yes |
+                            QMessageBox.StandardButton.YesToAll |
+                            QMessageBox.StandardButton.No |
+                            QMessageBox.StandardButton.NoToAll |
+                            QMessageBox.StandardButton.Cancel,
+                            QMessageBox.StandardButton.No
+                        )
+                        if answer == QMessageBox.StandardButton.Cancel:
+                            break
+                        if answer == QMessageBox.StandardButton.No:
+                            continue
+                        if answer == QMessageBox.StandardButton.NoToAll:
+                            skip_all = True
+                            continue
+                        if answer == QMessageBox.StandardButton.YesToAll:
+                            replace_all = True
+                    self.current_archive.replace_file(
+                        existing, path.read_bytes()
+                    )
+                else:
+                    self.current_archive.add_file(
+                        name, path.read_bytes()
+                    )
+        except Exception as error:
+            QMessageBox.critical(self, "Addition Error", str(error))
+        self.load_archive_directory()
+
+
+    def new_archive(self):
+        if not self.stop_text_editing():
+            return
+        if not self.confirm_archive_close():
+            return
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Create New Archive",
+            str(self.current_path / "Untitled.big"),
+            "BIG Archives (*.big)"
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        if path.suffix.lower() != ".big":
+            path = path.with_name(path.name + ".big")
+        if path.exists():
+            QMessageBox.warning(
+                self,
+                "New Archive",
+                "A file with this name already exists."
+            )
+            return
+        self.current_archive = BigArchive.create(path)
+        self.current_path = path.parent
+        self.archive_directory = ""
+        self.load_archive_directory()
+        
+        
+
+    def save_archive(self):
+        if not self.apply_text_changes():
+
+            return False
+
+        if self.current_archive is None:
+
+            return True
+
+        if not self.current_archive.modified:
+
+            return True
+
+        try:
+
+            self.current_archive.save()
+
+            self.statusBar().showMessage("Archive saved", 3000)
+
+            return True
+
+        except Exception as error:
+
+            QMessageBox.critical(
+
+                self,
+
+                "Save Error",
+
+                str(error)
+
+            )
+
+            return False
+        
+
+
+    def save_archive_as(self):
+        if not self.stop_text_editing():
+            return False
+        if self.current_archive is None:
+            return False
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Archive As",
+            str(self.current_archive.path),
+            "BIG Archives (*.big)"
+        )
+        if not filename:
+            return False
+        path = Path(filename)
+        if path.suffix.lower() != ".big":
+            path = path.with_name(path.name + ".big")
+        try:
+            self.current_archive.save(path)
+            self.current_path = path.parent
+            self.load_archive_directory()
+            self.statusBar().showMessage("Archive saved", 3000)
+            return True
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Save Error",
+                str(error)
+            )
+            return False
+        
+    def save_archive_as(self):
+
+        if self.current_archive is None:
+
+            return False
+
+        filename, _ = QFileDialog.getSaveFileName(
+
+            self,
+
+            "Save Archive As",
+
+            str(self.current_archive.path),
+
+            "BIG Archives (*.big)"
+
+        )
+
+        if not filename:
+
+            return False
+
+        path = Path(filename)
+
+        if path.suffix.lower() != ".big":
+
+            path = path.with_name(path.name + ".big")
+
+        try:
+
+            self.current_archive.save(path)
+
+            self.current_path = path.parent
+
+            self.load_archive_directory()
+
+            self.statusBar().showMessage("Archive saved", 3000)
+
+            return True
+
+        except Exception as error:
+
+            QMessageBox.critical(
+
+                self,
+
+                "Save Error",
+
+                str(error)
+
+            )
+
+            return False
+
+
+    def confirm_archive_close(self):
+        if self.current_archive is None:
+            return True
+        if not self.current_archive.modified:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Unsaved Changes",
+            "Do you want to save your changes?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save
+        )
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_archive()
+        if answer == QMessageBox.StandardButton.Discard:
+            return True
+        return False
+
+    def update_conversion_menu(self):
+        self.conversion_menu.clear()
+        self.conversion_menu.setEnabled(False)
+        item = self.file_browser.currentItem()
+        if item is None:
+            return
+        value = item.data(Qt.ItemDataRole.UserRole)
+        if self.current_archive is not None:
+            if value["type"] != "file":
+                return
+            extension = Path(value["entry"].name).suffix.lower()
+        else:
+            path = Path(value)
+            if not path.is_file():
+                return
+            extension = path.suffix.lower()
+        formats = {".dds", ".tga", ".png"}
+        if extension not in formats:
+            return
+        for target in sorted(formats - {extension}):
+            target_format = target[1:].upper()
+            self.conversion_menu.addAction(
+                target_format,
+                lambda checked=False, fmt=target_format:
+                    self.convert_image_item(item, fmt)
+            )
+        self.conversion_menu.setEnabled(True)
+
+    def add_conversion_menu(self, menu, item, extension):
+        formats = {".dds", ".tga", ".png"}
+        if extension not in formats:
+            return
+        convert_menu = menu.addMenu("Convert to")
+        for target in sorted(formats - {extension}):
+            target_format = target[1:].upper()
+            convert_menu.addAction(
+                target_format,
+                lambda checked=False, fmt=target_format:
+                    self.convert_image_item(item, fmt)
+            )
+
+    def show_context_menu(self, position):
+        item = self.file_browser.itemAt(position)
+        if item is None:
+            return
+        self.file_browser.setCurrentItem(item)
+        if self.file_browser.currentItem() != item:
+            return
+        menu = QMenu(self)
+        value = item.data(Qt.ItemDataRole.UserRole)
+        if self.current_archive is not None:
+            menu.addAction("Extract", lambda: self.extract_item(item))
+            menu.addAction(
+                "Extract to...",
+                lambda: self.extract_item(item, choose_destination=True)
+            )
+            menu.addSeparator()
+            if value["type"] == "file":
+                menu.addAction(
+                    "Replace...", lambda: self.replace_item(item)
+                )
+                extension = Path(value["entry"].name).suffix.lower()
+                self.add_conversion_menu(menu, item, extension)
+            menu.addAction("Rename", lambda: self.rename_item(item))
+            menu.addAction("Delete", lambda: self.delete_item(item))
+        else:
+            path = Path(value)
+            if path.is_file():
+                if path.suffix.lower() == ".big":
+                    menu.addAction(
+                        "Extract", lambda: self.extract_item(item)
+                    )
+                    menu.addAction(
+                        "Extract to...",
+                        lambda: self.extract_item(item, choose_destination=True)
+                    )
+                else:
+                    self.add_conversion_menu(
+                        menu, item, path.suffix.lower()
+                    )
+        if not menu.isEmpty():
+            menu.exec(
+                self.file_browser.viewport().mapToGlobal(position)
+            )
+
+
+    def closeEvent(self, event):
+        if not self.stop_text_editing():
+            event.ignore()
+            return
+        if self.confirm_archive_close():
+            self.settings.setValue("window_geometry", self.saveGeometry())
+            self.settings.setValue("splitter_state", self.splitter.saveState())
+            event.accept()
+        else:
+            event.ignore()
+
+    def go_home(self):
+        self.audio_player.stop()
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is not None:
+            if not self.confirm_archive_close():
+                return
+        self.current_archive = None
+        self.archive_directory = ""
+        self.current_path = Path.home()
+        self.load_directory()           
+
+    def go_up(self):
+        self.audio_player.stop()
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is not None:
+            previous_directory = self.archive_directory
+            while self.archive_directory:
+                parent = self.archive_directory.rpartition("/")[0]
+                self.archive_directory = parent
+                self.skip_single_folders()
+                if self.archive_directory == parent:
+                    self.load_archive_directory()
+                    return
+                self.archive_directory = parent
+            if not self.confirm_archive_close():
+                self.archive_directory = previous_directory
+                return
+            self.current_archive = None
+            self.archive_directory = ""
+            self.load_directory()
+            return
+        if self.current_path != self.current_path.parent:
+            self.current_path = self.current_path.parent
+            self.load_directory()

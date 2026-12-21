@@ -1,0 +1,203 @@
+from pathlib import Path
+from html import escape
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QShortcut, QKeySequence
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QListWidget, QListWidgetItem
+from core.big_archive import BigArchive
+from ui.icons import file_icon
+from PySide6.QtWidgets import QLineEdit
+
+class SecondaryBrowser(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.current_path = Path.home()
+        self.current_archive = None
+        self.archive_directory = ""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
+        self.breadcrumb = QLabel()
+        self.breadcrumb.setObjectName("breadcrumb")
+        self.breadcrumb.setWordWrap(True)
+        self.breadcrumb.setTextFormat(Qt.TextFormat.RichText)
+        self.breadcrumb.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.breadcrumb.setOpenExternalLinks(False)
+        self.breadcrumb_targets = {}
+        self.breadcrumb.linkActivated.connect(self.navigate_breadcrumb)
+        self.file_browser = QListWidget()
+        self.file_browser.setSpacing(0)
+        self.search_field = QLineEdit()
+        self.search_field.setPlaceholderText("Filter files...")
+        self.search_field.setClearButtonEnabled(True)
+        self.search_field.textChanged.connect(self.filter_files)
+        layout.addWidget(self.breadcrumb)
+        layout.addWidget(self.search_field)
+        layout.addWidget(self.file_browser, 1)
+        self.file_browser.itemDoubleClicked.connect(self.open_item)
+        self.shortcuts = []
+        for key, callback in (
+            ("Backspace", self.go_up),
+            ("Return", self.open_selected_item),
+            ("Enter", self.open_selected_item)
+        ):
+            shortcut = QShortcut(QKeySequence(key), self.file_browser)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(callback)
+            self.shortcuts.append(shortcut)
+        self.load_directory()
+    def load_directory(self):
+        self.search_field.clear()
+        self.file_browser.clear()
+        self.update_breadcrumb()
+        try:
+            entries = sorted(
+                self.current_path.iterdir(),
+                key=lambda path: (not path.is_dir(), path.name.casefold())
+            )
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                item = QListWidgetItem(entry.name)
+                item.setData(Qt.ItemDataRole.UserRole, str(entry))
+                item.setIcon(file_icon(entry.name, entry.is_dir()))
+                self.file_browser.addItem(item)
+        except OSError as error:
+            self.breadcrumb.setText(escape(str(error)))
+
+    def load_archive_directory(self):
+        self.search_field.clear()
+        self.file_browser.clear()
+        prefix = self.archive_directory + "/" if self.archive_directory else ""
+        directories = set()
+        files = []
+        for entry in self.current_archive.entries:
+            if not entry.name.startswith(prefix):
+                continue
+            relative = entry.name[len(prefix):]
+            if "/" in relative:
+                directories.add(relative.split("/", 1)[0])
+            elif relative:
+                files.append(entry)
+        for directory in sorted(directories, key=str.casefold):
+            item = QListWidgetItem(directory)
+            item.setData(Qt.ItemDataRole.UserRole, {
+                "type": "directory",
+                "path": prefix + directory
+            })
+            item.setIcon(file_icon(directory, True))
+            self.file_browser.addItem(item)
+        for entry in sorted(files, key=lambda e: e.name.casefold()):
+            name = entry.name.rsplit("/", 1)[-1]
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, {
+                "type": "file",
+                "entry": entry
+            })
+            item.setIcon(file_icon(name))
+            self.file_browser.addItem(item)
+        self.update_breadcrumb()
+
+    def open_item(self, item):
+        if item is None:
+            return
+        value = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            if self.current_archive is not None:
+                if value["type"] == "directory":
+                    self.archive_directory = value["path"]
+                    self.skip_single_folders()
+                    self.load_archive_directory()
+            else:
+                path = Path(value)
+                if path.is_dir():
+                    self.current_path = path
+                    self.load_directory()
+                elif path.is_file() and path.suffix.lower() == ".big":
+                    self.current_archive = BigArchive(path)
+                    self.archive_directory = ""
+                    self.skip_single_folders()
+                    self.load_archive_directory()
+            self.file_browser.setFocus()
+        except Exception as error:
+            self.breadcrumb.setText(escape(str(error)))
+
+    def open_selected_item(self):
+        self.open_item(self.file_browser.currentItem())
+
+    def go_up(self):
+        if self.current_archive is not None:
+            while self.archive_directory:
+                parent = self.archive_directory.rpartition("/")[0]
+                self.archive_directory = parent
+                self.skip_single_folders()
+                if self.archive_directory == parent:
+                    self.load_archive_directory()
+                    self.file_browser.setFocus()
+                    return
+                self.archive_directory = parent
+            self.current_archive = None
+            self.archive_directory = ""
+            self.load_directory()
+        else:
+            self.current_path = self.current_path.parent
+            self.load_directory()
+        self.file_browser.setFocus()
+
+    def skip_single_folders(self):
+        while self.current_archive is not None:
+            prefix = self.archive_directory + "/" if self.archive_directory else ""
+            directories = set()
+            has_files = False
+            for entry in self.current_archive.entries:
+                if not entry.name.startswith(prefix):
+                    continue
+                relative = entry.name[len(prefix):]
+                if "/" in relative:
+                    directories.add(relative.split("/", 1)[0])
+                elif relative:
+                    has_files = True
+            if has_files or len(directories) != 1:
+                break
+            self.archive_directory = prefix + next(iter(directories))
+
+    def update_breadcrumb(self):
+        self.breadcrumb_targets.clear()
+        segments = []
+        paths = list(reversed(self.current_path.parents)) + [self.current_path]
+        for path in paths:
+            segments.append((path.name or str(path), ("filesystem", path)))
+        if self.current_archive is not None:
+            segments.append((Path(self.current_archive.path).name, ("archive", "")))
+            parts = self.archive_directory.split("/") if self.archive_directory else []
+            for index, part in enumerate(parts):
+                segments.append((part, ("archive", "/".join(parts[:index + 1]))))
+        links = []
+        for index, (name, target) in enumerate(segments):
+            key = str(index)
+            self.breadcrumb_targets[key] = target
+            if index == len(segments) - 1:
+                links.append(f'<span style="color:#E88A35;">{escape(name)}</span>')
+            else:
+                links.append(f'<a href="{key}" style="color:#E6E6E6;text-decoration:none;">{escape(name)}</a>')
+        self.breadcrumb.setText(' <span style="color:#999999;">›</span> '.join(links))
+        
+    def navigate_breadcrumb(self, key):
+        target = self.breadcrumb_targets.get(key)
+        if target is None:
+            return
+        kind, path = target
+        if kind == "filesystem":
+            self.current_archive = None
+            self.archive_directory = ""
+            self.current_path = path
+            self.load_directory()
+        elif kind == "archive":
+            self.archive_directory = path
+            self.load_archive_directory()
+        self.file_browser.setFocus()
+
+    def filter_files(self, text):
+         text = text.strip().casefold()
+         for index in range(self.file_browser.count()):
+             item = self.file_browser.item(index)
+             item.setHidden(text not in item.text().casefold())
