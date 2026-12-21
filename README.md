@@ -1,9 +1,21 @@
-# BigStudio
+<p align="center">
+  <img src="resources/BigStudio.png" width="160" alt="BigStudio Logo">
+</p>
+<h1 align="center">BigStudio</h1>
+<p align="center">
+  BIG Archive Editor &amp; W3D Asset Viewer for macOS
+</p>
 
 A macOS utility for browsing, editing and managing BIG archives,
 designed for Command & Conquer: Generals and Zero Hour modding.
 
 Developed by **DrDaher — Artis Ingenium**.
+
+## Screenshot
+
+<p align="center">
+  <img src="screenshots/w3d-preview.png" width="100%" alt="BigStudio W3D Preview">
+</p>
 
 ## Features
 
