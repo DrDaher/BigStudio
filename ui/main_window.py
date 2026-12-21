@@ -1116,7 +1116,7 @@ class MainWindow(QMainWindow):
     def preview_w3d(self, data, texture_loader=None, skeleton_loader=None):
         try:
             model = parse_w3d(data)
-            if model.skeleton_name and skeleton_loader:
+            if model.skeleton is None and model.skeleton_name and skeleton_loader:
                 skeleton_data = skeleton_loader(model.skeleton_name)
                 if skeleton_data is not None:
                     model.skeleton = parse_skeleton(skeleton_data)

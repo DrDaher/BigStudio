@@ -22,6 +22,8 @@ W3D_CHUNK_TEXTURE_STAGE = 0x00000048
 W3D_CHUNK_TEXTURE_IDS = 0x00000049
 W3D_CHUNK_STAGE_TEXCOORDS = 0x0000004A
 W3D_CHUNK_VERTEX_INFLUENCES = 0x0000000E
+W3D_MESH_FLAG_GEOMETRY_TYPE_MASK = 0x000F0000
+W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN = 0x00020000
 
 @dataclass
 class W3DPivot:
@@ -44,6 +46,7 @@ class W3DMesh:
     texture_name: str = ""
     texcoords: np.ndarray | None = None
     bone_indices: np.ndarray | None = None
+    is_skinned: bool = False
 
 @dataclass
 class W3DModel:
@@ -81,9 +84,12 @@ def parse_mesh(data):
     texture_id = -1
     texcoords = None
     bone_indices = None
+    is_skinned = False
     for chunk in read_chunks(data):
         if chunk.chunk_id == W3D_CHUNK_MESH_HEADER3:
             if len(chunk.data) >= 24:
+                attributes = struct.unpack_from("<I", chunk.data, 4)[0]
+                is_skinned = (attributes & W3D_MESH_FLAG_GEOMETRY_TYPE_MASK) == W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN
                 name = chunk.data[8:24].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         elif chunk.chunk_id == W3D_CHUNK_VERTICES:
             vertices = np.frombuffer(chunk.data, dtype="<f4").reshape(-1, 3).copy()
@@ -91,7 +97,7 @@ def parse_mesh(data):
             normals = np.frombuffer(chunk.data, dtype="<f4").reshape(-1, 3).copy()
         elif chunk.chunk_id == W3D_CHUNK_VERTEX_INFLUENCES:
             records = np.frombuffer(chunk.data, dtype="<u2").reshape(-1, 4)
-            bone_indices = records[:, 0].copy()    
+            bone_indices = records[:, 0].copy()
         elif chunk.chunk_id == W3D_CHUNK_TRIANGLES:
             records = np.frombuffer(chunk.data, dtype="<u4").reshape(-1, 8)
             triangles = records[:, :3].copy()
@@ -109,7 +115,7 @@ def parse_mesh(data):
         texcoords = None
     if bone_indices is not None and len(bone_indices) != len(vertices):
         raise ValueError(f"Invalid bone influences in mesh: {name}")
-    return W3DMesh(name, vertices, normals, triangles, texture_name, texcoords, bone_indices)
+    return W3DMesh(name, vertices, normals, triangles, texture_name, texcoords, bone_indices, is_skinned)
 
 def parse_w3d(data):
     meshes = []
@@ -128,9 +134,11 @@ def parse_w3d(data):
             skeleton_name = parse_skeleton_name(chunk.data)
     if not meshes:
         raise ValueError("No renderable meshes found in W3D file")
-    if pivots and attachments:
-        apply_hierarchy(meshes, pivots, attachments)
-    return W3DModel(meshes, skeleton_name)
+    if pivots:
+        if attachments:
+            apply_hierarchy(meshes, pivots, attachments)
+        apply_skinning(meshes, pivots)
+    return W3DModel(meshes, skeleton_name, pivots or None)
 
 def parse_skeleton(data):
     for chunk in read_chunks(data):
@@ -216,7 +224,7 @@ def build_pivot_transforms(pivots):
 def apply_skinning(meshes, pivots):
     transforms = build_pivot_transforms(pivots)
     for mesh in meshes:
-        if mesh.bone_indices is None:
+        if not mesh.is_skinned or mesh.bone_indices is None:
             continue
         for index in np.unique(mesh.bone_indices):
             if index not in transforms:
@@ -236,7 +244,7 @@ def apply_hierarchy(meshes, pivots, attachments):
         name = attachment.name.rsplit(".", 1)[-1].upper()
         mesh = mesh_lookup.get(name)
         transform = transforms.get(attachment.pivot_index)
-        if mesh is None or transform is None:
+        if mesh is None or transform is None or mesh.is_skinned:
             continue
         rotation = transform[:3, :3]
         translation = transform[:3, 3]
