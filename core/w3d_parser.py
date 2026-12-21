@@ -140,6 +140,15 @@ def parse_w3d(data):
         apply_skinning(meshes, pivots)
     return W3DModel(meshes, skeleton_name, pivots or None)
 
+def parse_hierarchy_name(data):
+    for chunk in read_chunks(data):
+        if chunk.chunk_id == W3D_CHUNK_HIERARCHY:
+            for sub in read_chunks(chunk.data):
+                if sub.chunk_id == W3D_CHUNK_HIERARCHY_HEADER:
+                    if len(sub.data) >= 20:
+                        return sub.data[4:20].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+    return ""
+
 def parse_skeleton(data):
     for chunk in read_chunks(data):
         if chunk.chunk_id == W3D_CHUNK_HIERARCHY:

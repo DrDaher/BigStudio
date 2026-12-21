@@ -11,7 +11,7 @@ from ui.theme import ACCENT, TEXT, SECONDARY_TEXT
 from ui.theme import CURRENT_LINE
 from viewers.text_editor import TextEditor
 import sys
-from core.w3d_parser import parse_w3d, parse_skeleton, apply_skinning
+from core.w3d_parser import parse_w3d, parse_skeleton, apply_skinning, parse_hierarchy_name
 from viewers.w3d_viewer import W3DViewer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 from viewers.w3d_info import W3DInfo
@@ -94,6 +94,11 @@ class MainWindow(QMainWindow):
                 raise ValueError("This model already contains an embedded skeleton.")
             if not any(mesh.is_skinned for mesh in model.meshes):
                 raise ValueError("This model has no skinned meshes.")
+            skeleton_name = parse_hierarchy_name(data)
+            if not skeleton_name:
+                raise ValueError("The selected file has no valid skeleton name.")
+            if model.skeleton_name and skeleton_name.casefold() != model.skeleton_name.casefold():
+                raise ValueError(f"Expected skeleton: {model.skeleton_name}\nSelected skeleton: {skeleton_name}")
             model.skeleton = parse_skeleton(data)
             apply_skinning(model.meshes, model.skeleton)
             self.w3d_info.set_model(model)
