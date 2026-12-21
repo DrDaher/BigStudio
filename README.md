@@ -17,6 +17,12 @@ Developed by **DrDaher — Artis Ingenium**.
   <img src="screenshots/w3d-preview.png" width="100%" alt="BigStudio W3D Preview">
 </p>
 
+*The MiG model featured in this screenshot belongs to the
+[Operation Firestorm](https://www.moddb.com/mods/operation-firestorm)
+mod development team. All credit goes to its respective creators.
+The model is shown for demonstration purposes only and is not
+distributed with BigStudio.*
+
 ## Features
 
 ### BIG Archive Management
