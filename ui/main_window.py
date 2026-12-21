@@ -964,7 +964,7 @@ class MainWindow(QMainWindow):
                 data = self.current_archive.read_file(entry)
             else:
                 data = Path(value).read_bytes()
-            self.audio_player.play(data)
+            self.audio_player.play(data, item.text())
         except Exception as error:
             QMessageBox.critical(
                 self,

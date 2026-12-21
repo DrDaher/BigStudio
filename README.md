@@ -137,6 +137,7 @@ python3 main.py
 Building the Application
 
 python3 setup.py py2app
+python3 optimize_bundle.py
 
 The generated application will be available in the dist directory.
 

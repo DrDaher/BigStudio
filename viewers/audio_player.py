@@ -1,4 +1,4 @@
-from PySide6.QtCore import QObject, QBuffer, QByteArray, QIODevice
+from PySide6.QtCore import QObject, QBuffer, QByteArray, QIODevice, QUrl
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 
 
@@ -14,13 +14,13 @@ class AudioPlayer(QObject):
 
         self.buffer = QBuffer(self)
 
-    def play(self, data):
+    def play(self, data, filename):
         self.stop()
+        self.player.setSource(QUrl())
         self.buffer.close()
         self.buffer.setData(QByteArray(data))
         self.buffer.open(QIODevice.OpenModeFlag.ReadOnly)
-
-        self.player.setSourceDevice(self.buffer)
+        self.player.setSourceDevice(self.buffer, QUrl.fromLocalFile(filename))
         self.player.play()
 
     def stop(self):
