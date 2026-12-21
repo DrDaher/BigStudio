@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
             model.skeleton = parse_skeleton(data)
             apply_skinning(model.meshes, model.skeleton)
             self.w3d_info.set_model(model)
-            self.w3d_viewer.set_model(model, self.current_w3d_texture_loader)
+            self.w3d_viewer.set_model(model, self.current_w3d_texture_loader, preserve_textures=True)
         except Exception as error:
             QMessageBox.critical(self, "Skeleton Assignment Error", str(error))
 

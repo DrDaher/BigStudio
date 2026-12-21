@@ -34,9 +34,10 @@ class W3DViewer(QOpenGLWidget):
             self.doneCurrent()
         self.texture_cache.clear()
         
-    def set_model(self, model, texture_loader=None):
+    def set_model(self, model, texture_loader=None, preserve_textures=False):
         self.clear_textures()
-        self.texture_overrides.clear()
+        if not preserve_textures:
+            self.texture_overrides.clear()
         self.texture_loader = texture_loader
         self.model = model
         self.hidden_objects.clear()
