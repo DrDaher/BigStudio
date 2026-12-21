@@ -1155,8 +1155,10 @@ class MainWindow(QMainWindow):
             if model.skeleton is None and model.skeleton_name and skeleton_loader:
                 skeleton_data = skeleton_loader(model.skeleton_name)
                 if skeleton_data is not None:
-                    model.skeleton = parse_skeleton(skeleton_data)
-                    apply_skinning(model.meshes, model.skeleton)
+                    skeleton_name = parse_hierarchy_name(skeleton_data)
+                    if skeleton_name.casefold() == model.skeleton_name.casefold():
+                        model.skeleton = parse_skeleton(skeleton_data)
+                        apply_skinning(model.meshes, model.skeleton)
             self.w3d_info.set_model(model)
             self.w3d_viewer.set_model(model, texture_loader)
             self.preview_stack.setCurrentWidget(self.w3d_panel)
