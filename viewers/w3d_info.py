@@ -26,9 +26,23 @@ class W3DInfo(QWidget):
         splitter.setSizes([300, 300])
         splitter.setChildrenCollapsible(False)
         layout.addWidget(splitter)
-        self.setFixedHeight(150)
+        self.skeleton_label = QLabel()
+        self.skeleton_label.hide()
+        layout.addWidget(self.skeleton_label)
+        self.setFixedHeight(175)
     def set_model(self, model):
         self.model = model
+        if model.skeleton_name:
+            if model.skeleton is not None:
+                status = f"Loaded — {len(model.skeleton)} bones"
+            else:
+                status = "External skeleton not loaded"
+            self.skeleton_label.setText(
+                f"Skeleton: {model.skeleton_name} — {status}"
+            )
+            self.skeleton_label.show()
+        else:
+            self.skeleton_label.hide()
         self.texture_names = sorted({
             mesh.texture_name.casefold()
             for mesh in model.meshes

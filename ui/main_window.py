@@ -11,7 +11,7 @@ from ui.theme import ACCENT, TEXT, SECONDARY_TEXT
 from ui.theme import CURRENT_LINE
 from viewers.text_editor import TextEditor
 import sys
-from core.w3d_parser import parse_w3d
+from core.w3d_parser import parse_w3d, parse_skeleton
 from viewers.w3d_viewer import W3DViewer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 from viewers.w3d_info import W3DInfo
@@ -1089,14 +1089,37 @@ class MainWindow(QMainWindow):
                     return self.current_archive.read_file(entry)
         return None
 
+    def load_w3d_file_skeleton(self, name, folder):
+        stem = Path(name).stem.casefold()
+        for path in folder.iterdir():
+            if path.is_file() and path.stem.casefold() == stem:
+                if path.suffix.lower() == ".w3d":
+                    return path.read_bytes()
+        return None
+
+    def load_w3d_archive_skeleton(self, name):
+        if self.current_archive is None:
+            return None
+        stem = Path(name).stem.casefold()
+        for entry in self.current_archive.entries:
+            path = Path(entry.name.replace("\\", "/"))
+            if path.stem.casefold() == stem:
+                if path.suffix.lower() == ".w3d":
+                    return self.current_archive.read_file(entry)
+        return None
+
     def toggle_w3d_object(self, item):
         index = item.data(Qt.ItemDataRole.UserRole)
         visible = item.checkState() == Qt.CheckState.Checked
         self.w3d_viewer.set_object_visible(index, visible)
 
-    def preview_w3d(self, data, texture_loader=None):
+    def preview_w3d(self, data, texture_loader=None, skeleton_loader=None):
         try:
             model = parse_w3d(data)
+            if model.skeleton_name and skeleton_loader:
+                skeleton_data = skeleton_loader(model.skeleton_name)
+                if skeleton_data is not None:
+                    model.skeleton = parse_skeleton(skeleton_data)
             self.w3d_info.set_model(model)
             self.w3d_viewer.set_model(model, texture_loader)
             self.preview_stack.setCurrentWidget(self.w3d_panel)
@@ -1128,7 +1151,11 @@ class MainWindow(QMainWindow):
                 extension = Path(entry.name).suffix.lower()
                 if extension == ".w3d":
                     data = self.current_archive.read_file(entry)
-                    self.preview_w3d(data, self.load_w3d_archive_texture)
+                    self.preview_w3d(
+                        data,
+                        self.load_w3d_archive_texture,
+                        self.load_w3d_archive_skeleton
+                    )
                 elif extension in image_extensions:
                     data = self.current_archive.read_file(entry)
                     pixmap = load_image(data)
@@ -1155,7 +1182,8 @@ class MainWindow(QMainWindow):
                 elif path.suffix.lower() == ".w3d":
                     self.preview_w3d(
                         path.read_bytes(),
-                        lambda name: self.load_w3d_file_texture(name, path.parent)
+                        lambda name: self.load_w3d_file_texture(name, path.parent),
+                        lambda name: self.load_w3d_file_skeleton(name, path.parent)
                     )
                 elif path.suffix.lower() in image_extensions:
                     pixmap = load_image(path.read_bytes())

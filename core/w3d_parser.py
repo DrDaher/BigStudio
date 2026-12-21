@@ -46,12 +46,15 @@ class W3DMesh:
 @dataclass
 class W3DModel:
     meshes: list[W3DMesh]
+    skeleton_name: str = ""
+    skeleton: list[W3DPivot] | None = None
 
 @dataclass
 class W3DChunk:
     chunk_id: int
     data: bytes
     has_children: bool
+
 def read_chunks(data):
     offset = 0
     while offset < len(data):
@@ -104,6 +107,7 @@ def parse_w3d(data):
     meshes = []
     pivots = []
     attachments = []
+    skeleton_name = ""
     for chunk in read_chunks(data):
         if chunk.chunk_id == W3D_CHUNK_MESH:
             mesh = parse_mesh(chunk.data)
@@ -113,11 +117,20 @@ def parse_w3d(data):
             pivots = parse_hierarchy(chunk.data)
         elif chunk.chunk_id == W3D_CHUNK_HLOD:
             attachments = parse_hlod(chunk.data)
+            skeleton_name = parse_skeleton_name(chunk.data)
     if not meshes:
         raise ValueError("No renderable meshes found in W3D file")
     if pivots and attachments:
         apply_hierarchy(meshes, pivots, attachments)
-    return W3DModel(meshes)
+    return W3DModel(meshes, skeleton_name)
+
+def parse_skeleton(data):
+    for chunk in read_chunks(data):
+        if chunk.chunk_id == W3D_CHUNK_HIERARCHY:
+            pivots = parse_hierarchy(chunk.data)
+            if pivots:
+                return pivots
+    raise ValueError("No skeleton hierarchy found in W3D file")
 
 def parse_hierarchy(data):
     pivots = []
@@ -133,6 +146,13 @@ def parse_hierarchy(data):
             rotation = np.array(values[6:10], dtype=np.float32)
             pivots.append(W3DPivot(name, parent, translation, rotation))
     return pivots
+
+def parse_skeleton_name(data):
+    for chunk in read_chunks(data):
+        if chunk.chunk_id == W3D_CHUNK_HLOD_HEADER:
+            if len(chunk.data) >= 40:
+                return chunk.data[24:40].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+    return ""
 
 def parse_hlod(data):
     attachments = []
