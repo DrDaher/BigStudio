@@ -1,5 +1,5 @@
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
 
 W3D_CHUNK_MESH = 0x00000000
@@ -47,12 +47,15 @@ class W3DMesh:
     texcoords: np.ndarray | None = None
     bone_indices: np.ndarray | None = None
     is_skinned: bool = False
+    original_vertices: np.ndarray | None = None
+    original_normals: np.ndarray | None = None
 
 @dataclass
 class W3DModel:
     meshes: list[W3DMesh]
     skeleton_name: str = ""
     skeleton: list[W3DPivot] | None = None
+    attachments: list[W3DAttachment] = field(default_factory=list)
 
 @dataclass
 class W3DChunk:
@@ -115,7 +118,11 @@ def parse_mesh(data):
         texcoords = None
     if bone_indices is not None and len(bone_indices) != len(vertices):
         raise ValueError(f"Invalid bone influences in mesh: {name}")
-    return W3DMesh(name, vertices, normals, triangles, texture_name, texcoords, bone_indices, is_skinned)
+    return W3DMesh(
+        name, vertices, normals, triangles,
+        texture_name, texcoords, bone_indices, is_skinned,
+        vertices.copy(), normals.copy()
+    )
 
 def parse_w3d(data):
     meshes = []
@@ -138,7 +145,9 @@ def parse_w3d(data):
         if attachments:
             apply_hierarchy(meshes, pivots, attachments)
         apply_skinning(meshes, pivots)
-    return W3DModel(meshes, skeleton_name, pivots or None)
+    if pivots and not skeleton_name:
+        skeleton_name = parse_hierarchy_name(data)
+    return W3DModel(meshes, skeleton_name, pivots or None, attachments)
 
 def parse_hierarchy_name(data):
     for chunk in read_chunks(data):
