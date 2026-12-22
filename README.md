@@ -2,189 +2,370 @@
   <img src="resources/BigStudio-logo.png" width="450" alt="BigStudio Logo">
 </p>
 
-BigStudio is an all-in-one macOS modding utility designed for Command & Conquer: Generals and Zero Hour.
+<p align="center">
+  Archive Management · File Editing · Asset Visualization
+</p>
 
-BigStudio brings together functionality traditionally provided by W3D Viewer, FinalBIG and XCC Mixer into a single, unified application, streamlining the modding workflow without the need to switch between multiple utilities.
+<p align="center">
+  macOS | Apple Silicon | Version 0.2.0 Beta
+</p>
 
-Users can create, browse, edit and extract BIG archives, visualize W3D models, edit INI files, preview and convert DDS, PNG and TGA images, and play WAV and MP3 audio files directly within the application.
+---
+
+## Overview
+
+BigStudio is a native macOS utility for archive management, file editing,
+asset exploration and interactive 3D visualization.
+
+It combines archive browsing and editing, text editing, image processing,
+audio playback, and W3D model and animation visualization within a unified
+three-panel interface.
+
+BigStudio supports standalone files as well as resources contained within
+BIG archives, allowing users to explore and manage assets without requiring
+prior extraction.
+
+Designed for game modding, asset management and general file exploration,
+BigStudio brings together capabilities traditionally associated with utilities
+such as FinalBIG, XCC Mixer and W3D Viewer.
 
 Developed by DrDaher — Artis Ingenium.
 
-Screenshots
-
-W3D Model Viewer
-
 <p align="center">
-  <img src="screenshots/w3d-preview.png" width="100%" alt="BigStudio W3D Preview">
+  <img src="screenshots/overview.png" width="100%" alt="BigStudio — Unified three-panel interface.">
 </p>
 
-The MiG model featured in this screenshot belongs to the Operation Firestorm mod development team. All credit goes to its respective creators. The model is shown for demonstration purposes only and is not distributed with BigStudio.
+<p align="center"><em>BigStudio — Unified three-panel interface.</em></p>
 
-INI Editor
+## Features
 
-<p align="center">
-  <img src="screenshots/ini-editor.png" width="100%" alt="BigStudio INI Editor">
-</p>
+### Archive Management
 
-Integrated INI editor with syntax highlighting, indentation guides and find-and-replace functionality.
-
-Image Viewer and Converter
+Create, browse, modify and extract BIG archives directly within the
+application.
 
 <p align="center">
-  <img src="screenshots/image-converter.png" width="100%" alt="BigStudio Image Converter">
+  <img src="screenshots/archive-management.png" width="100%" alt="BIG archive browsing and integrated file management.">
 </p>
 
-The DDS images featured in this screenshot belong to the C&C: ShockWave mod development team. All credit goes to their respective creators. The images are shown for demonstration purposes only and are not distributed as separate assets with BigStudio.
+<p align="center"><em>BIG archive browsing and integrated file management.</em></p>
 
-Features
+- Support for BIGF and BIG4 archive formats.
+- Create, open, edit and save archives.
+- Add, replace, rename and delete archive contents.
+- Extract individual files, folders or entire archives.
+- Preserve directory structures during extraction.
+- Persistent extraction directory.
+- Overwrite protection and unsaved changes detection.
 
-BIG Archive Management
+### File Browsing
 
-* Open, create, edit and save BIG archives.
-* Add, replace, rename and delete files and folders.
-* Extract individual files, folders or entire archives.
-* Preserve directory structures during folder and archive extraction.
-* Persistent extraction directory.
-* Overwrite protection and unsaved changes detection.
+Two independent file browsers provide simultaneous access to filesystem
+directories and archive contents.
 
-File Browsing
+- Three resizable interface panels.
+- Clickable breadcrumb navigation.
+- Instant, case-insensitive filename filtering in both browsers.
+- Keyboard navigation and filename matching.
+- Direct browsing of BIG archive contents.
+- Integrated file previews without prior extraction.
+- Resource assignment from the secondary browser.
 
-* Two independent file browsers.
-* Three resizable panels.
-* Clickable breadcrumb navigation.
-* Instant filename filtering in the secondary browser.
-* Keyboard navigation.
-* Direct browsing of BIG archive contents.
-* File previews without prior extraction.
+### Text Editor
 
-Text and INI Editing
+An integrated text editor allows configuration files and other supported
+text resources to be viewed and modified directly.
 
-* Integrated text editor.
-* INI syntax highlighting.
-* Support for INI, TXT, STR and XML files.
-* Find and replace.
-* Case-sensitive and whole-word search.
-* Current-line highlighting and indentation guides.
-* Line and column indicators.
-* Encoding and consistent line-ending preservation.
+<p align="center">
+  <img src="screenshots/ini-editing.png" width="100%" alt="Integrated INI editor with syntax highlighting.">
+</p>
 
-Image Processing
+<p align="center"><em>Integrated INI editor with syntax highlighting.</em></p>
 
-* Integrated DDS, TGA and PNG image viewer.
-* Bidirectional image conversion.
-* DXT1, DXT3, DXT5 and uncompressed DDS formats.
-* Optional mipmap generation.
-* Transparency support.
+- Support for INI, TXT, STR and XML files.
+- INI syntax highlighting.
+- Find and replace.
+- Case-sensitive and whole-word search.
+- Current-line highlighting.
+- Indentation guides.
+- Line and column indicators.
+- Encoding and consistent line-ending preservation.
+- Direct editing of supported files within BIG archives.
 
-W3D Model Preview
+### Image Viewer and Conversion
 
-* Interactive OpenGL-based 3D rendering.
-* Model rotation and zoom.
-* Automatic local texture loading.
-* Manual texture assignment.
-* Texture filename listing.
-* Individual object visibility controls.
-* Static hierarchical model rendering.
+Preview, convert and export supported image resources directly within
+BigStudio, without requiring external image-processing applications.
 
-Audio
+<p align="center">
+  <img src="screenshots/textures-view-export.png" width="100%" alt="Integrated texture visualization, conversion and export.">
+</p>
 
-* Integrated WAV and MP3 playback.
-* Direct playback of supported audio files from BIG archives.
-* No external audio player required.
+<p align="center"><em>Integrated texture visualization, conversion and export.</em></p>
 
-Supported File Formats
+- DDS, TGA and PNG image support.
+- Transparency support.
+- Automatic image fitting.
+- Direct preview of images stored within BIG archives.
+- Bidirectional conversion between DDS, TGA and PNG.
+- Uncompressed DDS output.
+- DXT1, DXT3 and DXT5 compression.
+- Optional mipmap generation.
+- Transparency preservation where supported by the output format.
 
-Format	Functionality
-BIG	Browse, create, edit and extract
-W3D	Interactive 3D model preview
-INI	Preview and edit with syntax highlighting
-TXT	Preview and edit
-STR	Preview and edit
-XML	Preview and edit
-DDS	Preview and convert
-TGA	Preview and convert
-PNG	Preview and convert
-WAV	Audio playback
-MP3	Audio playback
+### Audio Playback
 
-System Requirements
+Listen to supported audio resources directly within BigStudio.
 
-* macOS
-* Apple Silicon (ARM64)
+- WAV and MP3 playback.
+- Playback of supported audio files within BIG archives.
+- Integrated audio playback without an external player.
 
-Intel-based Macs have not been tested.
+### W3D Model Viewer
 
-Installation
+Explore supported W3D models using an interactive OpenGL-based viewport.
 
-The standalone macOS application will be available from the GitHub Releases section once published.
+<p align="center">
+  <img src="screenshots/assign-texture.png" width="100%" alt="Interactive W3D model visualization and manual texture assignment.">
+</p>
 
-1. Download the macOS release.
-2. Extract the ZIP archive.
-3. Move BigStudio.app into your Applications folder.
+<p align="center"><em>Interactive W3D model visualization and manual texture assignment.</em></p>
+
+- Interactive model rotation and zoom.
+- Automatic texture loading.
+- Manual texture assignment.
+- Texture filename listing.
+- Individual object visibility controls.
+- Static and hierarchical model rendering.
+- Rigid and skinned mesh support.
+- Embedded and external skeleton support.
+- Automatic and manual skeleton assignment.
+- Default viewing orientations for rigid and skinned models.
+
+### W3D Animation Viewer
+
+Preview supported W3D animations directly within the model viewport.
+
+<p align="center">
+  <img src="screenshots/animation-play.png" width="100%" alt="W3D animation playback with integrated animation controls.">
+</p>
+
+<p align="center"><em>W3D animation playback with integrated animation controls.</em></p>
+
+- Embedded animation loading.
+- External animation assignment.
+- Rigid hierarchical animation playback.
+- Skinned mesh animation playback.
+- Skeleton compatibility validation.
+- Multiple animations within a single preview session.
+- Animation selection by double-click or keyboard navigation.
+- Frame-by-frame navigation.
+- Play, pause and stop controls.
+- Original pose restoration when playback is stopped.
+- Camera, texture and object visibility preservation during playback.
+
+#### Animation Assignment
+
+<p align="center">
+  <img src="screenshots/assign-animation.png" width="100%" alt="Assignment of external W3D animations to the active model.">
+</p>
+
+<p align="center"><em>Assignment of external W3D animations to the active model.</em></p>
+
+Animations can be assigned through:
+
+- Primary browser context menu.
+- Secondary browser context menu.
+- Drag-and-drop from the secondary browser.
+- Drag-and-drop from macOS Finder.
+
+Animation assignment supports standalone W3D files and resources stored
+within BIG archives.
+
+BigStudio is a model and animation viewer. It does not modify or export
+W3D models, skeletons or animations.
+
+## Supported File Formats
+
+| Format | Functionality |
+| :--- | :--- |
+| BIG | Browse, create, edit, save and extract |
+| W3D | Interactive model and animation visualization |
+| INI | Preview and edit with syntax highlighting |
+| TXT | Preview and edit |
+| STR | Preview and edit |
+| XML | Preview and edit |
+| DDS | Preview and convert |
+| TGA | Preview and convert |
+| PNG | Preview and convert |
+| WAV | Audio playback |
+| MP3 | Audio playback |
+
+## Compatibility
+
+BigStudio is not restricted to a particular game. Its functionality is
+based on supported file formats rather than specific game installations.
+
+BIG archive management and W3D visualization have been developed and
+tested using assets associated with Command & Conquer: Generals and
+Command & Conquer: Generals – Zero Hour, including community modifications.
+
+Modified BIG archives have been successfully tested in-game with
+Command & Conquer: Generals – Zero Hour.
+
+Standalone text, image and audio processing can be used independently
+of any game or archive.
+
+Compatibility with every BIG or W3D format variant is not guaranteed.
+
+## System Requirements
+
+| Component | Requirement |
+| :--- | :--- |
+| Operating system | macOS |
+| Architecture | Apple Silicon (ARM64) |
+| Graphics | OpenGL |
+| Python installation | Not required for the standalone application |
+
+The application has been tested on Apple Silicon running macOS 27.2.
+Compatibility with earlier macOS versions and Intel-based Macs has
+not been established.
+
+## Installation
+
+The standalone macOS application is distributed through the
+[GitHub Releases](https://github.com/DrDaher/BigStudio/releases) page.
+
+1. Download the desired macOS release.
+2. Extract the downloaded ZIP archive.
+3. Move `BigStudio.app` into the Applications folder.
 4. Launch BigStudio.
 
-The application is not currently notarized by Apple. macOS may require manual approval before launching.
+The standalone application includes its required Python runtime and
+dependencies. No additional Python installation is required.
 
-Running from Source
+### macOS Security
+
+BigStudio is not currently notarized by Apple.
+
+If macOS prevents the application from opening, review the security
+notification under System Settings → Privacy & Security.
+
+Only approve applications downloaded from a trusted source.
+
+## Running from Source
 
 Python 3.14 is the current development environment.
 
+Clone the repository:
+
+```bash
+git clone https://github.com/DrDaher/BigStudio.git
+cd BigStudio
+```
+
+Create and activate a virtual environment, install the dependencies
+and launch the application:
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r requirements.txt
 python3 main.py
+```
 
-Building the Application
+## Building the Application
 
+With the virtual environment activated, execute:
+
+```bash
 python3 setup.py py2app
 python3 optimize_bundle.py
+```
 
-The generated application will be available in the dist directory.
+The generated standalone application will be available in the `dist`
+directory.
 
-Development Status
+## Development Status
 
-Version 0.1.0 — Beta
+Version 0.2.0 — Beta
 
 BigStudio is under active development.
 
-* W3D animation playback is not currently supported.
-* W3D rendering is limited to supported static model structures.
-* Intel-based Mac compatibility has not been tested.
-* Mixed text-file line endings may be normalized when saving.
+The current release introduces expanded W3D visualization capabilities,
+including skeleton assignment, rigid and skinned mesh animation playback,
+and improved resource assignment workflows.
 
-Game compatibility of modified BIG archives has not yet been fully validated. Always keep backups of original game files.
+### Current Limitations
 
-Credits and Acknowledgements
+- Compressed W3D animation decoding is not currently supported.
+- W3D visualization is limited to supported model and animation structures.
+- Intel-based Mac compatibility has not been tested.
+- Mixed text-file line endings may be normalized when saving.
 
-BigStudio draws inspiration from established Command & Conquer modding utilities:
+Always retain backups of original archives and game assets before
+performing modifications.
 
-* W3D Viewer
-* FinalBIG
-* XCC Mixer
+## Support Development
 
-Special acknowledgement to the following mod development teams for the assets featured in the demonstration screenshots:
+BigStudio is an independently developed project.
 
-* Operation Firestorm
-* C&C: ShockWave
+If you find BigStudio useful and would like to support its continued
+development, maintenance and future improvements, voluntary contributions
+are greatly appreciated.
 
-Special thanks to the Command & Conquer modding community for its continued dedication to preserving and expanding the game.
+Donations are entirely optional and do not affect access to BigStudio
+or its features.
 
-License
+<!-- PayPal donation button to be added after payment link verification. -->
 
-BigStudio’s original source code is released under the MIT License.
+## Credits and Acknowledgements
+
+BigStudio draws inspiration from established archive management and
+game asset visualization utilities:
+
+- W3D Viewer
+- FinalBIG
+- XCC Mixer
+
+The MiG aircraft model featured in the manual texture assignment
+screenshot (`assign-texture.png`) is the property of the Operation
+Firestorm mod development team.
+
+Special acknowledgement and thanks to the Operation Firestorm team
+for their work.
+
+All credit for the featured model and its associated assets belongs
+to their respective creators.
+
+Special thanks to the Command & Conquer modding community for its
+continued dedication to preserving and expanding the game.
+
+## License
+
+BigStudio's original source code is released under the
+[MIT License](LICENSE).
 
 Third-party dependencies retain their respective licenses.
+Additional licensing information is provided in the `licenses` directory.
 
-Disclaimer
+## Disclaimer
 
-BigStudio is an independent, unofficial modding utility. It is not affiliated with or endorsed by Electronic Arts or the developers of the aforementioned modding utilities and modifications.
+BigStudio is an independent, unofficial archive and asset management
+utility. It is not affiliated with or endorsed by Electronic Arts or
+the developers of the aforementioned utilities and modifications.
 
-All third-party trademarks, models, textures and game assets remain the property of their respective owners.
+All third-party trademarks, models, textures and game assets remain
+the property of their respective owners.
 
-Third-party game and mod assets are featured in screenshots for demonstration purposes only. No original game or mod asset files are distributed with this project.
+Third-party game and mod assets are featured in screenshots for
+demonstration purposes only. No original game or mod asset files are
+distributed with this project.
 
-Author
+---
 
-DrDaher — Artis Ingenium
-
-Copyright © 2026
+<p align="center">
+  DrDaher — Artis Ingenium
+  <br>
+  Copyright © 2026
+</p>
