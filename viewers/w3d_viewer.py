@@ -46,8 +46,13 @@ class W3DViewer(QOpenGLWidget):
         maximum = vertices.max(axis=0)
         self.center = (minimum + maximum) / 2.0
         self.radius = max(float(np.linalg.norm(vertices - self.center, axis=1).max()), 0.001)
-        self.rotation_x = 25.0
-        self.rotation_y = -35.0
+        if any(mesh.is_skinned for mesh in model.meshes):
+            self.rotation_x = -90.0
+            self.rotation_y = -90.0
+        else:
+            self.rotation_x = -60.0
+            self.rotation_y = -45.0
+
         self.zoom = 1.0
         self.update()
 

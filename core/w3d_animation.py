@@ -144,6 +144,25 @@ def restore_bind_pose(model):
         apply_skinning(model.meshes, model.skeleton)
 
 
+def multiply_quaternions(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+
+    result = np.array([
+        aw*bx + ax*bw + ay*bz - az*by,
+        aw*by - ax*bz + ay*bw + az*bx,
+        aw*bz + ax*by - ay*bx + az*bw,
+        aw*bw - ax*bx - ay*by - az*bz
+    ], dtype=np.float32)
+
+    norm = np.linalg.norm(result)
+
+    if norm > 1e-8:
+        result /= norm
+
+    return result
+
+
 def apply_animation_frame(model, animation, frame):
     from core.w3d_parser import (
         W3DPivot,
@@ -183,7 +202,7 @@ def apply_animation_frame(model, animation, frame):
         if channel.channel_type == W3D_ANIM_CHANNEL_Q:
             if channel.vector_length != 4:
                 raise ValueError("Invalid quaternion channel")
-            pivot.rotation = value.copy()
+            pivot.rotation = multiply_quaternions(pivot.rotation, value)
 
         elif channel.channel_type in (
             W3D_ANIM_CHANNEL_X,
@@ -193,7 +212,7 @@ def apply_animation_frame(model, animation, frame):
             if channel.vector_length != 1:
                 raise ValueError("Invalid translation channel")
 
-            pivot.translation[channel.channel_type] = value[0]
+            pivot.translation[channel.channel_type] += value[0]
 
         else:
             raise ValueError(
