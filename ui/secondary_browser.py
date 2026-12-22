@@ -1,11 +1,66 @@
 from pathlib import Path
 from html import escape
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QShortcut, QKeySequence
+from PySide6.QtCore import Qt, QMimeData, QUrl, QByteArray
+from PySide6.QtGui import QShortcut, QKeySequence, QDrag
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QListWidget, QListWidgetItem
 from core.big_archive import BigArchive
 from ui.icons import file_icon
 from PySide6.QtWidgets import QLineEdit
+
+class SecondaryFileList(QListWidget):
+    def __init__(self, browser):
+        super().__init__()
+        self.browser = browser
+        self.setDragEnabled(True)
+
+    def startDrag(self, supported_actions):
+        item = self.currentItem()
+
+        if item is None:
+            return
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+        mime_data = QMimeData()
+
+        try:
+            if self.browser.current_archive is not None:
+                if value["type"] != "file":
+                    return
+
+                entry = value["entry"]
+
+                if Path(entry.name).suffix.lower() != ".w3d":
+                    return
+
+                data = self.browser.current_archive.read_file(entry)
+
+                mime_data.setData(
+                    "application/x-bigstudio-w3d",
+                    QByteArray(data)
+                )
+
+            else:
+                path = Path(value)
+
+                if not path.is_file() or path.suffix.lower() != ".w3d":
+                    return
+
+                mime_data.setUrls([
+                    QUrl.fromLocalFile(str(path))
+                ])
+
+            drag = QDrag(self)
+            drag.setMimeData(mime_data)
+            drag.exec(Qt.DropAction.CopyAction)
+
+        except Exception as error:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self,
+                "W3D Drag",
+                str(error)
+            )
+
 
 class SecondaryBrowser(QWidget):
     def __init__(self, parent=None):
@@ -24,7 +79,7 @@ class SecondaryBrowser(QWidget):
         self.breadcrumb.setOpenExternalLinks(False)
         self.breadcrumb_targets = {}
         self.breadcrumb.linkActivated.connect(self.navigate_breadcrumb)
-        self.file_browser = QListWidget()
+        self.file_browser = SecondaryFileList(self)
         self.file_browser.setSpacing(0)
         self.search_field = QLineEdit()
         self.search_field.setPlaceholderText("Filter files...")

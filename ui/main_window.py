@@ -15,6 +15,9 @@ from core.w3d_parser import parse_w3d, parse_skeleton, apply_skinning, parse_hie
 from viewers.w3d_viewer import W3DViewer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 from viewers.w3d_info import W3DInfo
+from viewers.w3d_animation_panel import W3DAnimationPanel
+from viewers.w3d_animation_controller import W3DAnimationController
+from core.w3d_animation import parse_animations
 from ui.secondary_browser import SecondaryBrowser
 
 
@@ -101,10 +104,60 @@ class MainWindow(QMainWindow):
                 raise ValueError(f"Expected skeleton: {model.skeleton_name}\nSelected skeleton: {skeleton_name}")
             model.skeleton = parse_skeleton(data)
             apply_skinning(model.meshes, model.skeleton)
+            self.w3d_animation_controller.clear()
             self.w3d_info.set_model(model)
             self.w3d_viewer.set_model(model, self.current_w3d_texture_loader, preserve_textures=True)
+            self.load_embedded_w3d_animations(self.current_w3d_data)
         except Exception as error:
             QMessageBox.critical(self, "Skeleton Assignment Error", str(error))
+
+    def append_w3d_animations(self, data):
+        animations = parse_animations(data)
+
+        if not animations:
+            raise ValueError(
+                "The selected file contains no supported W3D animations."
+            )
+
+        added = 0
+        errors = []
+
+        for animation in animations:
+            try:
+                self.w3d_animation_controller.append_animation(animation)
+                added += 1
+            except Exception as error:
+                errors.append(f"{animation.name}: {error}")
+
+        if added:
+            self.statusBar().showMessage(
+                f"{added} animation(s) appended.",
+                5000
+            )
+
+        if errors:
+            raise ValueError("\n".join(errors))
+
+    def assign_w3d_animation(self, item, browser=None):
+        if browser is None:
+            browser = self.secondary_browser
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        try:
+            if browser.current_archive is not None:
+                data = browser.current_archive.read_file(value["entry"])
+            else:
+                data = Path(value).read_bytes()
+
+            self.append_w3d_animations(data)
+
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Animation Assignment",
+                str(error)
+            )
 
     def show_secondary_context_menu(self, position):
         browser = self.secondary_browser
@@ -143,6 +196,7 @@ class MainWindow(QMainWindow):
             menu.addAction("Assign Texture", lambda: self.assign_w3d_texture(item))
         if can_assign_skeleton:
             menu.addAction("Assign Skeleton", lambda: self.assign_w3d_skeleton(item))
+            menu.addAction("Assign Animation", lambda: self.assign_w3d_animation(item))
         menu.exec(browser.file_browser.viewport().mapToGlobal(position))
 
     def extract_selected_item_to(self):
@@ -179,8 +233,150 @@ class MainWindow(QMainWindow):
         self.archive_directory = ""
         self.load_directory()
 
+    def can_assign_left_animation(self, item):
+        if item is None:
+            return False
+
+        if self.preview_stack.currentWidget() != self.w3d_panel:
+            return False
+
+        if self.w3d_viewer.model is None:
+            return False
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        if self.current_archive is not None:
+            return (
+                value["type"] == "file"
+                and Path(value["entry"].name).suffix.lower() == ".w3d"
+            )
+
+        path = Path(value)
+        return path.is_file() and path.suffix.lower() == ".w3d"
+
+    def show_left_animation_menu(self, item, position):
+        menu = QMenu(self)
+        menu.addAction(
+            "Assign Animation",
+            lambda: self.assign_w3d_animation(item, self)
+        )
+        menu.addSeparator()
+        menu.addAction(
+            "File Options...",
+            lambda: self.show_context_menu(position)
+        )
+        menu.exec(
+            self.file_browser.viewport().mapToGlobal(position)
+        )
+
+    def can_accept_w3d_drop(self, mime_data):
+        if self.preview_stack.currentWidget() != self.w3d_panel:
+            return False
+
+        if self.w3d_viewer.model is None:
+            return False
+
+        if mime_data.hasFormat("application/x-bigstudio-w3d"):
+            return not mime_data.data(
+                "application/x-bigstudio-w3d"
+            ).isEmpty()
+
+        if not mime_data.hasUrls():
+            return False
+
+        urls = mime_data.urls()
+
+        return bool(urls) and all(
+            url.isLocalFile()
+            and Path(url.toLocalFile()).is_file()
+            and Path(url.toLocalFile()).suffix.lower() == ".w3d"
+            for url in urls
+        )
+
+    def assign_dropped_w3d_files(self, mime_data):
+        if mime_data.hasFormat("application/x-bigstudio-w3d"):
+            try:
+                data = bytes(
+                    mime_data.data("application/x-bigstudio-w3d")
+                )
+                self.append_w3d_animations(data)
+
+            except Exception as error:
+                QMessageBox.warning(
+                    self,
+                    "Animation Assignment",
+                    str(error)
+                )
+
+            return
+
+        errors = []
+
+        for url in mime_data.urls():
+            path = Path(url.toLocalFile())
+
+            try:
+                self.append_w3d_animations(path.read_bytes())
+            except Exception as error:
+                errors.append(f"{path.name}: {error}")
+
+        if errors:
+            QMessageBox.warning(
+                self,
+                "Animation Assignment",
+                "\n".join(errors)
+            )
+
     def eventFilter(self, watched, event):
-        if watched is self.image_scroll.viewport():
+        if watched in getattr(self, "w3d_drop_targets", ()):
+            if event.type() in (
+                QEvent.Type.DragEnter,
+                QEvent.Type.DragMove
+            ):
+                if self.can_accept_w3d_drop(event.mimeData()):
+                    event.setDropAction(Qt.DropAction.CopyAction)
+                    event.accept()
+                else:
+                    event.ignore()
+
+                return True
+
+            if event.type() == QEvent.Type.Drop:
+                if self.can_accept_w3d_drop(event.mimeData()):
+                    self.assign_dropped_w3d_files(event.mimeData())
+                    event.setDropAction(Qt.DropAction.CopyAction)
+                    event.accept()
+                else:
+                    event.ignore()
+
+                return True
+
+        if watched is getattr(self, "left_browser_viewport", None):
+            if event.type() == QEvent.Type.MouseButtonPress:
+                if event.button() == Qt.MouseButton.RightButton:
+                    position = event.position().toPoint()
+                    item = self.file_browser.itemAt(position)
+
+                    if self.can_assign_left_animation(item):
+                        return True
+
+            if event.type() == QEvent.Type.MouseButtonRelease:
+                if event.button() == Qt.MouseButton.RightButton:
+                    position = event.position().toPoint()
+                    item = self.file_browser.itemAt(position)
+
+                    if self.can_assign_left_animation(item):
+                        return True
+
+            if event.type() == QEvent.Type.ContextMenu:
+                position = event.pos()
+                item = self.file_browser.itemAt(position)
+
+                if self.can_assign_left_animation(item):
+                    self.show_left_animation_menu(item, position)
+                    return True
+
+        if watched is getattr(self, "image_scroll_viewport", None):
             if event.type() == QEvent.Type.Resize:
                 self.fit_image()
         return super().eventFilter(watched, event)
@@ -297,10 +493,18 @@ class MainWindow(QMainWindow):
         )
         self.file_browser.itemDoubleClicked.connect(self.open_item)
 
+        self.left_search_field = QLineEdit()
+        self.left_search_field.setPlaceholderText("Filter files...")
+        self.left_search_field.setClearButtonEnabled(True)
+        self.left_search_field.textChanged.connect(
+            self.filter_left_files
+        )
+
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
         left_layout.addWidget(self.path_label)
-        left_layout.addWidget(self.file_browser)
+        left_layout.addWidget(self.left_search_field)
+        left_layout.addWidget(self.file_browser, 1)
 
         # Right panel
         self.preview = TextEditor()
@@ -331,7 +535,8 @@ class MainWindow(QMainWindow):
         self.image_scroll = QScrollArea()
         self.image_scroll.setWidget(self.image_preview)
         self.image_scroll.setWidgetResizable(True)
-        self.image_scroll.viewport().installEventFilter(self)
+        self.image_scroll_viewport = self.image_scroll.viewport()
+        self.image_scroll_viewport.installEventFilter(self)
 
         # Preview stack
 
@@ -384,10 +589,42 @@ class MainWindow(QMainWindow):
         w3d_layout.setSpacing(0)
         self.w3d_info = W3DInfo()
         self.w3d_viewer = W3DViewer()
+        self.w3d_animation_panel = W3DAnimationPanel()
+        self.w3d_animation_controller = W3DAnimationController(
+            self.w3d_viewer,
+            self.w3d_animation_panel,
+            self
+        )
+        self.w3d_animation_controller.errorOccurred.connect(
+            lambda error: QMessageBox.warning(
+                self, "W3D Animation", error
+            )
+        )
         self.w3d_info.object_list.itemChanged.connect(self.toggle_w3d_object)
         w3d_layout.addWidget(self.w3d_info)
         w3d_layout.addWidget(self.w3d_viewer, 1)
+        w3d_layout.addWidget(self.w3d_animation_panel)
         self.preview_stack.addWidget(self.w3d_panel)
+
+        self.w3d_drop_targets = [
+            self.w3d_panel,
+            self.w3d_info,
+            self.w3d_viewer,
+            self.w3d_animation_panel,
+            self.w3d_info.texture_list,
+            self.w3d_info.texture_list.viewport(),
+            self.w3d_info.object_list,
+            self.w3d_info.object_list.viewport(),
+            self.w3d_animation_panel.animation_list,
+            self.w3d_animation_panel.animation_list.viewport()
+        ]
+
+        for target in self.w3d_drop_targets:
+            target.setAcceptDrops(True)
+            target.installEventFilter(self)
+
+        self.left_browser_viewport = self.file_browser.viewport()
+        self.left_browser_viewport.installEventFilter(self)
         self.preview.cursorPositionChanged.connect(self.highlight_matches)
 
         # Find and Replace connections
@@ -634,6 +871,7 @@ class MainWindow(QMainWindow):
 
     def load_archive_directory(self):
         self.audio_player.stop()
+        self.left_search_field.clear()
         self.file_browser.clear()
         prefix = self.archive_directory
         if prefix:
@@ -790,8 +1028,23 @@ class MainWindow(QMainWindow):
             in_archive and item is not None
         )   
 
+    def filter_left_files(self, text):
+        text = text.strip().casefold()
+
+        previous_state = self.file_browser.blockSignals(True)
+
+        try:
+            for index in range(self.file_browser.count()):
+                item = self.file_browser.item(index)
+                item.setHidden(
+                    text not in item.text().casefold()
+                )
+        finally:
+            self.file_browser.blockSignals(previous_state)
+
     def load_directory(self):
         self.audio_player.stop()
+        self.left_search_field.clear()
         self.file_browser.clear()
         self.update_breadcrumb()
         try:
@@ -1147,7 +1400,27 @@ class MainWindow(QMainWindow):
         visible = item.checkState() == Qt.CheckState.Checked
         self.w3d_viewer.set_object_visible(index, visible)
 
+    def load_embedded_w3d_animations(self, data):
+        try:
+            animations = parse_animations(data)
+        except Exception as error:
+            self.statusBar().showMessage(
+                f"Embedded animation parsing failed: {error}",
+                5000
+            )
+            return
+
+        for animation in animations:
+            try:
+                self.w3d_animation_controller.append_animation(animation)
+            except Exception as error:
+                self.statusBar().showMessage(
+                    f"Animation {animation.name}: {error}",
+                    5000
+                )
+
     def preview_w3d(self, data, texture_loader=None, skeleton_loader=None):
+        self.w3d_animation_controller.clear()
         try:
             model = parse_w3d(data)
             self.current_w3d_data = data
@@ -1161,6 +1434,7 @@ class MainWindow(QMainWindow):
                         apply_skinning(model.meshes, model.skeleton)
             self.w3d_info.set_model(model)
             self.w3d_viewer.set_model(model, texture_loader)
+            self.load_embedded_w3d_animations(data)
             self.preview_stack.setCurrentWidget(self.w3d_panel)
         except Exception as error:
             self.w3d_viewer.clear()
@@ -1169,6 +1443,7 @@ class MainWindow(QMainWindow):
 
     def preview_item(self, item):
         self.audio_player.stop()
+        self.w3d_animation_controller.clear()
         self.w3d_viewer.clear()
         self.preview.setReadOnly(True)
         self.preview_stack.setCurrentWidget(self.text_panel)
