@@ -317,7 +317,11 @@ are greatly appreciated.
 Donations are entirely optional and do not affect access to BigStudio
 or its features.
 
-<!-- PayPal donation button to be added after payment link verification. -->
+<p align="center">
+  <a href="DONATE.md">
+    <img src="https://img.shields.io/badge/Support_Development-Whish_Money-FF0054?style=for-the-badge&logo=heart&logoColor=white" alt="Support Development">
+  </a>
+</p>
 
 ## Credits and Acknowledgements
 
