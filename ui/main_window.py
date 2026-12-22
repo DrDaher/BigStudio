@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
     QStyle,
 )
 from PySide6.QtGui import QAction
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtCore import QFileInfo
 from PySide6.QtGui import (
     QShortcut,
@@ -408,6 +408,11 @@ class MainWindow(QMainWindow):
             return Path(sys.executable).parent.parent / "Resources" / "BigStudio.icns"
         return Path(__file__).resolve().parent.parent / "resources" / "BigStudio.icns"
     
+    def get_about_icon_path(self):
+        if getattr(sys, "frozen", False):
+            return Path(sys.executable).parent.parent / "Resources" / "BigStudio-icon.png"
+        return Path(__file__).resolve().parent.parent / "resources" / "BigStudio-icon.png"
+
     #About
     def show_about(self):
         dialog = QDialog(self)
@@ -418,8 +423,12 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(30, 25, 30, 20)
         layout.setSpacing(12)
         logo = QLabel()
-        icon = QIcon(str(self.get_app_icon_path()))
-        logo.setPixmap(icon.pixmap(128, 128))
+        icon = QPixmap(str(self.get_about_icon_path()))
+        logo.setPixmap(icon.scaled(
+            128, 128,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        ))
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(logo)
         title = QLabel("BigStudio")
@@ -431,9 +440,10 @@ class MainWindow(QMainWindow):
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(version)
         description = QLabel(
-            "A native macOS utility for browsing, editing and managing BIG archives, "
-            "with integrated text editing, image conversion and audio playback."
-            "<br><br>Designed for CnC Generals &amp; ZH."
+            "A native macOS utility for archive management, file editing, "
+            "asset exploration and interactive 3D visualization."
+            "<br><br>Featuring integrated text editing, image conversion, "
+            "audio playback, and W3D model and animation visualization."
         )
         description.setWordWrap(True)
         description.setAlignment(Qt.AlignmentFlag.AlignCenter)

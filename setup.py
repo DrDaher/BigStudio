@@ -3,6 +3,7 @@ APP = ["main.py"]
 DATA_FILES = [
     ("", ["LICENSE"]),
     ("", ["licenses"]),
+    ("", ["resources/BigStudio-icon.png"]),
 ]
 OPTIONS = {
     "argv_emulation": False,
