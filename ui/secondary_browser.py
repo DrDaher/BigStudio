@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from html import escape
 from PySide6.QtCore import Qt, QMimeData, QUrl, QByteArray
@@ -85,6 +86,13 @@ class SecondaryBrowser(QWidget):
         self.search_field.setPlaceholderText("Filter files...")
         self.search_field.setClearButtonEnabled(True)
         self.search_field.textChanged.connect(self.filter_files)
+        if sys.platform == "win32":
+            from ui.drive_navigation import create_drive_button
+            self.drive_button = create_drive_button(
+                self, self.navigate_drive
+            )
+            layout.addWidget(self.drive_button)
+
         layout.addWidget(self.breadcrumb)
         layout.addWidget(self.search_field)
         layout.addWidget(self.file_browser, 1)
@@ -100,6 +108,13 @@ class SecondaryBrowser(QWidget):
             shortcut.activated.connect(callback)
             self.shortcuts.append(shortcut)
         self.load_directory()
+    def navigate_drive(self, path):
+        self.current_archive = None
+        self.archive_directory = ""
+        self.current_path = path
+        self.load_directory()
+        self.file_browser.setFocus()
+
     def load_directory(self):
         self.search_field.clear()
         self.file_browser.clear()

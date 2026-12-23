@@ -528,6 +528,13 @@ class MainWindow(QMainWindow):
 
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
+        if sys.platform == "win32":
+            from ui.drive_navigation import create_drive_button
+            self.drive_button = create_drive_button(
+                self, self.navigate_drive
+            )
+            left_layout.addWidget(self.drive_button)
+
         left_layout.addWidget(self.path_label)
         left_layout.addWidget(self.left_search_field)
         left_layout.addWidget(self.file_browser, 1)
@@ -836,6 +843,19 @@ class MainWindow(QMainWindow):
                 break
             self.archive_directory = prefix + next(iter(directories))
 
+    def navigate_drive(self, path):
+        self.audio_player.stop()
+        if not self.stop_text_editing():
+            return
+        if self.current_archive is not None:
+            if not self.confirm_archive_close():
+                return
+        self.current_archive = None
+        self.archive_directory = ""
+        self.current_path = path
+        self.load_directory()
+        self.file_browser.setFocus()
+
     def show_path_menu(self, position):
         menu = QMenu(self)
         if self.current_archive is not None:
@@ -872,7 +892,7 @@ class MainWindow(QMainWindow):
         segments = []
         path = self.current_path
         for directory in reversed([path, *path.parents]):
-            segments.append((directory.name or "/", directory))
+            segments.append((directory.name or str(directory), directory))
         if self.current_archive is not None:
             segments.append((self.current_archive.path.name, "archive:"))
             parts = self.archive_directory.split("/")
