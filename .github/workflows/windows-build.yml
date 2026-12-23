@@ -82,6 +82,61 @@ jobs:
 
           Write-Host "Bundle size: $([math]::Round($bytes / 1MB, 2)) MiB"
 
+      - name: Test native Windows executable launch
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "dist/BigStudio/BigStudio.exe").Path
+          $process = Start-Process -FilePath $exe `
+            -WorkingDirectory (Split-Path $exe) `
+            -PassThru
+
+          try {
+            $ready = $false
+
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $process.Refresh()
+
+              if ($process.HasExited) {
+                throw "BigStudio exited unexpectedly: $($process.ExitCode)"
+              }
+
+              if ($process.MainWindowHandle -ne 0 -and
+                  $process.MainWindowTitle -like "*BigStudio*" -and
+                  $process.Responding) {
+                $ready = $true
+                break
+              }
+            }
+
+            if (-not $ready) {
+              throw "BigStudio main window did not become responsive"
+            }
+
+            Write-Host "PASS: BigStudio executable launched"
+            Write-Host "PASS: Main window created"
+            Write-Host "PASS: Application responding"
+            Write-Host "Window title: $($process.MainWindowTitle)"
+
+            Start-Sleep -Seconds 5
+            $process.Refresh()
+
+            if ($process.HasExited -or -not $process.Responding) {
+              throw "BigStudio failed startup stability check"
+            }
+
+            Write-Host "PASS: Startup stability check"
+
+          } finally {
+            if (-not $process.HasExited) {
+              $process.CloseMainWindow() | Out-Null
+
+              if (-not $process.WaitForExit(5000)) {
+                Stop-Process -Id $process.Id -Force
+              }
+            }
+          }
+
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
