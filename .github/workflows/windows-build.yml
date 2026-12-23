@@ -37,6 +37,17 @@ jobs:
           python -m pip install -r requirements-windows.txt
           python -m pip check
 
+      - name: Diagnose Windows runtime
+        shell: pwsh
+        run: |
+          Write-Host "===== WINDOWS ICU LIBRARIES ====="
+          Get-ChildItem "$env:WINDIR/System32/icu*.dll" |
+            Select-Object Name, Length
+
+          Write-Host "===== QT IMPORT TEST ====="
+          python -c "from PySide6.QtCore import qVersion; from PySide6.QtGui import QIcon; from PySide6.QtWidgets import QApplication; from PySide6.QtMultimedia import QMediaPlayer; print('Qt version:', qVersion()); print('PASS: Qt imports')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Validate source syntax
         run: |
           python -m compileall -q main.py core ui viewers
