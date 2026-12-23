@@ -587,6 +587,23 @@ class MainWindow(QMainWindow):
         self.find_whole_word = QCheckBox("Whole Word")
         self.find_count = QLabel("0 matches")
         self.find_close_button = QPushButton("×")
+
+        if sys.platform == "win32":
+            self.find_previous_button.setText("←")
+            self.find_next_button.setText("→")
+
+            self.find_input.setMinimumWidth(140)
+            self.find_input.setMinimumHeight(26)
+
+            for button in (
+                self.find_previous_button,
+                self.find_next_button,
+                self.find_close_button,
+            ):
+                button.setFixedSize(28, 26)
+
+            self.find_layout.setSpacing(6)
+
         self.find_layout.addWidget(self.find_input, 1)
         self.find_layout.addWidget(self.find_previous_button)
         self.find_layout.addWidget(self.find_next_button)

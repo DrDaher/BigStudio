@@ -4,13 +4,84 @@ import sys
 if sys.platform == "darwin":
     os.environ.setdefault("QT_MEDIA_BACKEND", "darwin")
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QColor, QPalette
 from PySide6.QtWidgets import QApplication
+def configure_windows_opengl():
+    if sys.platform != "win32":
+        return
+
+    if os.environ.get("QT_OPENGL", "").lower() != "software":
+        return
+
+    import ctypes
+    import PySide6
+    from pathlib import Path
+    from OpenGL.platform import ctypesloader
+
+    library = Path(PySide6.__file__).resolve().parent / "opengl32sw.dll"
+
+    if not library.is_file():
+        raise RuntimeError(f"Software OpenGL library not found: {library}")
+
+    original_loader = ctypesloader.loadLibrary
+
+    def load_library(dll_type, name, mode=ctypes.RTLD_GLOBAL):
+        if name.lower() == "opengl32":
+            return ctypes.WinDLL(str(library))
+
+        return original_loader(dll_type, name, mode)
+
+    ctypesloader.loadLibrary = load_library
+
+
+configure_windows_opengl()
+
 from ui.main_window import MainWindow
 
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("BigStudio")
+
+    if sys.platform == "win32":
+        app.setStyle("Fusion")
+
+        palette = QPalette()
+        colors = {
+            "Window": "#202020",
+            "WindowText": "#E6E6E6",
+            "Base": "#1E1E1E",
+            "AlternateBase": "#252525",
+            "Text": "#E6E6E6",
+            "Button": "#2B2B2B",
+            "ButtonText": "#E6E6E6",
+            "BrightText": "#FFFFFF",
+            "Highlight": "#594536",
+            "HighlightedText": "#FFFFFF",
+            "ToolTipBase": "#2B2B2B",
+            "ToolTipText": "#E6E6E6",
+            "PlaceholderText": "#999999",
+            "Light": "#505050",
+            "Midlight": "#404040",
+            "Mid": "#383838",
+            "Dark": "#151515",
+            "Shadow": "#101010",
+        }
+
+        for role, color in colors.items():
+            palette.setColor(
+                getattr(QPalette.ColorRole, role),
+                QColor(color)
+            )
+
+        for role in ("WindowText", "Text", "ButtonText"):
+            palette.setColor(
+                QPalette.ColorGroup.Disabled,
+                getattr(QPalette.ColorRole, role),
+                QColor("#777777")
+            )
+
+        app.setPalette(palette)
+
     window = MainWindow()
 
     if sys.platform == "win32":
