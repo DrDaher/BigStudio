@@ -20,6 +20,22 @@ def windows_gl_diagnostic(method):
 
         logger = logging.getLogger("BigStudio.OpenGL")
 
+        rendering_methods = (
+            "initializeGL",
+            "resizeGL",
+            "paintGL",
+            "clear_textures",
+        )
+
+        if method.__name__ == "initializeGL":
+            self._gl_failed = False
+
+        if (
+            method.__name__ in rendering_methods
+            and getattr(self, "_gl_failed", False)
+        ):
+            return None
+
         try:
             if method.__name__ == "initializeGL":
                 from OpenGL import platform
@@ -61,6 +77,14 @@ def windows_gl_diagnostic(method):
 
         except Exception:
             logger.exception("%s failed", method.__name__)
+
+            if method.__name__ in rendering_methods:
+                self._gl_failed = True
+                logger.error(
+                    "Rendering suspended after OpenGL failure"
+                )
+                return None
+
             raise
 
     return wrapped

@@ -20,7 +20,7 @@ a = Analysis(
         "PySide6.QtOpenGL",
         "PySide6.QtOpenGLWidgets",
         "PySide6.QtMultimedia",
-        "OpenGL.platform.win32",
+        "OpenGL.platform.win32", "core.windows_opengl",
         "shiboken6",
     ],
     hookspath=[],

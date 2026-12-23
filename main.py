@@ -14,24 +14,36 @@ def configure_windows_opengl():
         return
 
     import ctypes
+    import logging
     import PySide6
     from pathlib import Path
-    from OpenGL.platform import ctypesloader
 
-    library = Path(PySide6.__file__).resolve().parent / "opengl32sw.dll"
+    library = (
+        Path(PySide6.__file__).resolve().parent
+        / "opengl32sw.dll"
+    )
 
     if not library.is_file():
-        raise RuntimeError(f"Software OpenGL library not found: {library}")
+        raise RuntimeError(
+            f"Software OpenGL library not found: {library}"
+        )
 
-    original_loader = ctypesloader.loadLibrary
+    if "OpenGL.platform" in sys.modules:
+        raise RuntimeError(
+            "PyOpenGL platform was initialized prematurely"
+        )
 
-    def load_library(dll_type, name, mode=ctypes.RTLD_GLOBAL):
-        if name.lower() == "opengl32":
-            return ctypes.WinDLL(str(library))
+    from OpenGL.plugins import PlatformPlugin
 
-        return original_loader(dll_type, name, mode)
+    PlatformPlugin(
+        "bigstudio_software",
+        "core.windows_opengl.SoftwarePlatform"
+    )
 
-    ctypesloader.loadLibrary = load_library
+    os.environ["BIGSTUDIO_OPENGL_LIBRARY"] = str(library)
+    os.environ["PYOPENGL_PLATFORM"] = "bigstudio_software"
+
+    logging.info("Selected software OpenGL library: %s", library)
 
 
 if sys.platform == "win32":
