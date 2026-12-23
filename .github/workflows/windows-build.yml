@@ -37,6 +37,32 @@ jobs:
           python -m pip install -r requirements-windows.txt
           python -m pip check
 
+      - name: Audit Windows dependency licenses
+        shell: pwsh
+        run: |
+          @'
+          from importlib.metadata import distributions
+
+          for dist in sorted(
+              distributions(),
+              key=lambda d: d.metadata["Name"].casefold()
+          ):
+              print()
+              print("=" * 60)
+              print(dist.metadata["Name"], dist.version)
+              print("License:", dist.metadata.get("License-Expression")
+                    or dist.metadata.get("License")
+                    or "Not declared")
+
+              for file in dist.files or []:
+                  name = str(file).lower()
+                  if any(term in name for term in (
+                      "license", "licence", "copying", "notice", "copyright"
+                  )):
+                      print(file)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Diagnose Windows runtime
         shell: pwsh
         run: |
