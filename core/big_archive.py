@@ -195,7 +195,7 @@ class BigArchive:
         ):
             header.extend(struct.pack(">II", offset, entry.size))
             header.extend(name)
-            temp_path = None
+        temp_path = None
         try:
             with tempfile.NamedTemporaryFile(
                 mode="wb",
@@ -214,7 +214,7 @@ class BigArchive:
                     temp_file.write(data)
                 temp_file.flush()
                 os.fsync(temp_file.fileno())
-                verified = BigArchive(temp_path)
+            verified = BigArchive(temp_path)
             if len(verified.entries) != len(self.entries):
                 raise ValueError("Archive verification failed")
             for original, saved in zip(self.entries, verified.entries):
