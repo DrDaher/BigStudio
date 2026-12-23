@@ -2013,19 +2013,27 @@ class MainWindow(QMainWindow):
                 ]
             overwrite_all = False
             skip_all = False    
+            from core.extraction_paths import (
+                safe_extraction_path,
+                validate_output_collisions
+            )
+
+            planned_outputs = []
             for entry in entries:
-                if whole_archive:
-                    relative_path = Path(entry.name)
-                elif value["type"] == "file":
-                    relative_path = Path(entry.name).name
-                else:
-                    relative_path = entry.name[len(prefix):]
-                    relative_path = (
-                        Path(value["path"]).name / Path(relative_path)
-                    )
-                output_path = (destination / relative_path).resolve()
-                if not output_path.is_relative_to(destination):
-                    raise ValueError(f"Unsafe archive path: {entry.name}")
+                output_path = safe_extraction_path(
+                    destination,
+                    entry.name,
+                    single_file=not whole_archive and value["type"] == "file",
+                    folder=None if whole_archive or value["type"] == "file"
+                    else value["path"]
+                )
+                planned_outputs.append((entry, output_path))
+
+            validate_output_collisions(
+                output_path for _, output_path in planned_outputs
+            )
+
+            for entry, output_path in planned_outputs:
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 if output_path.exists():
                     if skip_all:
