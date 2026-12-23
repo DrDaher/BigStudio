@@ -1,0 +1,7 @@
+numpy==2.5.5
+Pillow==13.0.0
+PyOpenGL==4.0.0
+PySide6==6.12.1
+PyInstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pytest==9.2.0
