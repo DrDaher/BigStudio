@@ -3,6 +3,8 @@ import sys
 
 if sys.platform == "darwin":
     os.environ.setdefault("QT_MEDIA_BACKEND", "darwin")
+elif sys.platform == "win32":
+    os.environ.setdefault("QT_OPENGL", "software")
 
 from PySide6.QtGui import QIcon, QColor, QPalette
 from PySide6.QtWidgets import QApplication
