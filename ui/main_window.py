@@ -548,7 +548,9 @@ class MainWindow(QMainWindow):
         )
 
         font = self.preview.font()
-        font.setFamily("Menlo")
+        font.setFamily(
+            "Consolas" if sys.platform == "win32" else "Menlo"
+        )
         font.setPointSize(12)
         self.preview.setFont(font)
         self.highlighter = IniHighlighter(
