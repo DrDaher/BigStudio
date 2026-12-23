@@ -48,6 +48,12 @@ jobs:
           python -c "from PySide6.QtCore import qVersion; from PySide6.QtGui import QIcon; from PySide6.QtWidgets import QApplication; from PySide6.QtMultimedia import QMediaPlayer; print('Qt version:', qVersion()); print('PASS: Qt imports')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Run automated functional regression tests
+        shell: pwsh
+        run: |
+          python -m pytest tests -v --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Validate source syntax
         run: |
           python -m compileall -q main.py core ui viewers
