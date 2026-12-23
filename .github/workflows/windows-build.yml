@@ -201,6 +201,17 @@ jobs:
             }
           }
 
+      - name: Collect Windows licensing evidence
+        run: python scripts/audit_windows_licenses.py
+
+      - name: Upload Windows licensing evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: BigStudio-Windows-License-Audit
+          path: windows-license-audit/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
