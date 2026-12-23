@@ -7,14 +7,14 @@
 </p>
 
 <p align="center">
-  macOS | Apple Silicon | Version 0.2.0 Beta
+  macOS Apple Silicon — Beta | Windows x64 — Experimental Preview
 </p>
 
 ---
 
 ## Overview
 
-BigStudio is a native macOS utility for archive management, file editing,
+BigStudio is a desktop utility for archive management, file editing,
 asset exploration and interactive 3D visualization.
 
 It combines archive browsing and editing, text editing, image processing,
@@ -65,6 +65,7 @@ directories and archive contents.
 
 - Three resizable interface panels.
 - Clickable breadcrumb navigation.
+- Drive selection on Windows.
 - Instant, case-insensitive filename filtering in both browsers.
 - Keyboard navigation and filename matching.
 - Direct browsing of BIG archive contents.
@@ -252,6 +253,45 @@ If macOS prevents the application from opening, review the security
 notification under System Settings → Privacy & Security.
 
 Only approve applications downloaded from a trusted source.
+
+## Windows x64 — Experimental Preview
+
+The Windows edition provides BIG archive management, integrated text
+editing, image processing, audio playback and interactive W3D model
+and animation visualization.
+
+### Windows Installation
+
+1. Download the Windows x64 ZIP from GitHub Releases when available.
+2. Extract the complete archive into a directory of your choice.
+3. Double-click `BigStudio.exe`.
+
+Keep the `_internal` directory alongside `BigStudio.exe`.
+
+No separate Python installation or command-line configuration is required.
+
+### Windows Compatibility
+
+- Architecture: Windows x64.
+- Software OpenGL rendering is enabled automatically.
+- Hardware-accelerated rendering has not been fully validated.
+- Rendering performance may vary with model complexity and CPU performance.
+- Windows ARM64 and 32-bit Windows are not supported by this build.
+- Compatibility across Windows versions and hardware configurations
+  has not been comprehensively established.
+
+The Windows edition is an experimental preview, not a stable release.
+The executable is not digitally signed.
+
+### Windows Diagnostics
+
+Diagnostic information is written to:
+
+`%LOCALAPPDATA%/BigStudio/diagnostics.log`
+
+When reporting a visualization issue, include your Windows version,
+hardware configuration and relevant diagnostic information.
+Review the diagnostic log before sharing it.
 
 ## Running from Source
 

@@ -212,6 +212,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Prepare versioned Windows distribution
+        shell: pwsh
+        run: |
+          Copy-Item WINDOWS-README.txt dist/BigStudio/
+          Copy-Item WINDOWS-RELEASE-NOTES.md dist/BigStudio/
+          Copy-Item LICENSE dist/BigStudio/
+
+          New-Item -ItemType Directory -Force release | Out-Null
+
+          $name = "BigStudio-v0.2.0-preview-Windows-x64.zip"
+          $zip = Join-Path "release" $name
+
+          Compress-Archive `
+            -Path dist/BigStudio `
+            -DestinationPath $zip `
+            -CompressionLevel Optimal `
+            -Force
+
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+
+          "$hash  $name" |
+            Set-Content "release/$name.sha256" -Encoding ascii
+
+          Write-Host "===== DISTRIBUTION ====="
+          Get-ChildItem release
+          Write-Host "SHA256: $hash"
+
+      - name: Upload versioned Windows distribution
+        uses: actions/upload-artifact@v4
+        with:
+          name: BigStudio-Windows-Release-Candidate
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
