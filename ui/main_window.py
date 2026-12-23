@@ -2404,59 +2404,6 @@ class MainWindow(QMainWindow):
             )
             return False
         
-    def save_archive_as(self):
-
-        if self.current_archive is None:
-
-            return False
-
-        filename, _ = QFileDialog.getSaveFileName(
-
-            self,
-
-            "Save Archive As",
-
-            str(self.current_archive.path),
-
-            "BIG Archives (*.big)"
-
-        )
-
-        if not filename:
-
-            return False
-
-        path = Path(filename)
-
-        if path.suffix.lower() != ".big":
-
-            path = path.with_name(path.name + ".big")
-
-        try:
-
-            self.current_archive.save(path)
-
-            self.current_path = path.parent
-
-            self.load_archive_directory()
-
-            self.statusBar().showMessage("Archive saved", 3000)
-
-            return True
-
-        except Exception as error:
-
-            QMessageBox.critical(
-
-                self,
-
-                "Save Error",
-
-                str(error)
-
-            )
-
-            return False
 
 
     def confirm_archive_close(self):
