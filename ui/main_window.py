@@ -475,7 +475,11 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setStyleSheet(STYLESHEET)
+        if sys.platform == "win32":
+            from ui.theme import WINDOWS_STYLESHEET
+            self.setStyleSheet(STYLESHEET + WINDOWS_STYLESHEET)
+        else:
+            self.setStyleSheet(STYLESHEET)
         self.audio_player = AudioPlayer(self)
         self.setWindowTitle("BigStudio")
         self.resize(1200, 800)

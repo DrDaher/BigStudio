@@ -72,3 +72,28 @@ QLabel#breadcrumb {{
     font-size: 12px;
 }}
 """
+
+WINDOWS_STYLESHEET = """
+QCheckBox {
+    color: #E6E6E6;
+    spacing: 5px;
+}
+QCheckBox::indicator,
+QListWidget::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #999999;
+    border-radius: 3px;
+    background-color: #252525;
+}
+QCheckBox::indicator:checked,
+QListWidget::indicator:checked {
+    background-color: #E88A35;
+    border: 1px solid #E88A35;
+    image: url(:/bigstudio/check.svg);
+}
+QCheckBox::indicator:unchecked:hover,
+QListWidget::indicator:unchecked:hover {
+    border: 1px solid #E88A35;
+}
+"""

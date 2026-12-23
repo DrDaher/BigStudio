@@ -34,6 +34,35 @@ def configure_windows_opengl():
     ctypesloader.loadLibrary = load_library
 
 
+if sys.platform == "win32":
+    import logging
+    from pathlib import Path
+
+    log_directory = (
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
+        / "BigStudio"
+    )
+    log_directory.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(
+        filename=str(log_directory / "diagnostics.log"),
+        filemode="w",
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+
+    logging.info("BigStudio Windows diagnostic session")
+    logging.info("QT_OPENGL: %s", os.environ.get("QT_OPENGL"))
+
+    def log_uncaught_exception(exc_type, exc_value, traceback):
+        logging.critical(
+            "Unhandled exception",
+            exc_info=(exc_type, exc_value, traceback)
+        )
+        sys.__excepthook__(exc_type, exc_value, traceback)
+
+    sys.excepthook = log_uncaught_exception
+
 configure_windows_opengl()
 
 from ui.main_window import MainWindow
@@ -43,6 +72,7 @@ def main():
     app.setApplicationName("BigStudio")
 
     if sys.platform == "win32":
+        from ui import windows_controls_rc
         app.setStyle("Fusion")
 
         palette = QPalette()

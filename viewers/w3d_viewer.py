@@ -1,3 +1,8 @@
+import sys
+import os
+import logging
+from pathlib import Path
+from functools import wraps
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QSurfaceFormat
@@ -5,6 +10,61 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from OpenGL.GL import *
 from io import BytesIO
 from PIL import Image
+
+
+def windows_gl_diagnostic(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        if sys.platform != "win32":
+            return method(self, *args, **kwargs)
+
+        logger = logging.getLogger("BigStudio.OpenGL")
+
+        try:
+            if method.__name__ == "initializeGL":
+                from OpenGL import platform
+
+                logger.info("initializeGL entered")
+                logger.info("QT_OPENGL: %s", os.environ.get("QT_OPENGL"))
+                logger.info("Widget valid: %s", self.isValid())
+                logger.info("Qt context: %s", self.context())
+                logger.info("PyOpenGL library: %s", platform.PLATFORM.GL)
+                logger.info(
+                    "PyOpenGL current context: %s",
+                    platform.PLATFORM.GetCurrentContext()
+                )
+
+                for name, constant in (
+                    ("Vendor", GL_VENDOR),
+                    ("Renderer", GL_RENDERER),
+                    ("Version", GL_VERSION),
+                ):
+                    logger.info("%s: %r", name, glGetString(constant))
+
+            if method.__name__ == "set_model":
+                logger.info("set_model entered")
+                logger.info("Mesh count: %s", len(args[0].meshes))
+
+            if method.__name__ == "paintGL":
+                if self.model is not None and not getattr(
+                    self, "_first_model_paint_logged", False
+                ):
+                    logger.info("First model paintGL entered")
+                    self._first_model_paint_logged = True
+
+            result = method(self, *args, **kwargs)
+
+            if method.__name__ in ("initializeGL", "set_model"):
+                logger.info("%s completed", method.__name__)
+
+            return result
+
+        except Exception:
+            logger.exception("%s failed", method.__name__)
+            raise
+
+    return wrapped
+
 
 class W3DViewer(QOpenGLWidget):
     def __init__(self, parent=None):
@@ -25,6 +85,7 @@ class W3DViewer(QOpenGLWidget):
         self.texture_overrides = {}
         self.hidden_objects = set()
 
+    @windows_gl_diagnostic
     def clear_textures(self):
         if self.isValid():
             self.makeCurrent()
@@ -34,6 +95,7 @@ class W3DViewer(QOpenGLWidget):
             self.doneCurrent()
         self.texture_cache.clear()
         
+    @windows_gl_diagnostic
     def set_model(self, model, texture_loader=None, preserve_textures=False):
         self.clear_textures()
         if not preserve_textures:
@@ -62,6 +124,7 @@ class W3DViewer(QOpenGLWidget):
         self.model = None
         self.update()
 
+    @windows_gl_diagnostic
     def initializeGL(self):
         glClearColor(0.125, 0.125, 0.125, 1.0)
         glEnable(GL_DEPTH_TEST)
@@ -75,6 +138,7 @@ class W3DViewer(QOpenGLWidget):
         glLightfv(GL_LIGHT0, GL_DIFFUSE, [0.85, 0.85, 0.85, 1.0])
         glShadeModel(GL_SMOOTH)
 
+    @windows_gl_diagnostic
     def resizeGL(self, width, height):
         glViewport(0, 0, width, max(height, 1))   
 
@@ -115,6 +179,7 @@ class W3DViewer(QOpenGLWidget):
             self.hidden_objects.add(index)
         self.update()
         
+    @windows_gl_diagnostic
     def paintGL(self):
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         if self.model is None:

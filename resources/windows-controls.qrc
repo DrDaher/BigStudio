@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/bigstudio">
+    <file alias="check.svg">windows-check.svg</file>
+  </qresource>
+</RCC>
