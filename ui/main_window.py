@@ -403,15 +403,26 @@ class MainWindow(QMainWindow):
         column = cursor.positionInBlock() + 1
         self.cursor_position_label.setText(f"Ln {line}, Col {column}")
 
+    def get_resource_path(self, filename):
+        if getattr(sys, "frozen", False):
+            if sys.platform == "darwin":
+                return Path(sys.executable).parent.parent / "Resources" / filename
+
+            if hasattr(sys, "_MEIPASS"):
+                return Path(sys._MEIPASS) / "resources" / filename
+
+            return Path(sys.executable).parent / "resources" / filename
+
+        return Path(__file__).resolve().parent.parent / "resources" / filename
+
     def get_app_icon_path(self):
-        if getattr(sys, "frozen", False):
-            return Path(sys.executable).parent.parent / "Resources" / "BigStudio.icns"
-        return Path(__file__).resolve().parent.parent / "resources" / "BigStudio.icns"
-    
+        if sys.platform == "win32":
+            return self.get_resource_path("BigStudio.ico")
+
+        return self.get_resource_path("BigStudio.icns")
+
     def get_about_icon_path(self):
-        if getattr(sys, "frozen", False):
-            return Path(sys.executable).parent.parent / "Resources" / "BigStudio-icon.png"
-        return Path(__file__).resolve().parent.parent / "resources" / "BigStudio-icon.png"
+        return self.get_resource_path("BigStudio-icon.png")
 
     #About
     def show_about(self):
@@ -439,8 +450,13 @@ class MainWindow(QMainWindow):
         version.setStyleSheet("color: #999999; font-size: 12px;")
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(version)
+        platform_name = {
+            "darwin": "macOS",
+            "win32": "Windows",
+        }.get(sys.platform, "desktop")
+
         description = QLabel(
-            "A native macOS utility for archive management, file editing, "
+            f"A native {platform_name} utility for archive management, file editing, "
             "asset exploration and interactive 3D visualization."
             "<br><br>Featuring integrated text editing, image conversion, "
             "audio playback, and W3D model and animation visualization."
