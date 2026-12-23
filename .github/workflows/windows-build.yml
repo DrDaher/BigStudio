@@ -114,6 +114,38 @@ jobs:
 
           Write-Host "Bundle size: $([math]::Round($bytes / 1MB, 2)) MiB"
 
+      - name: Audit packaged Windows dependencies
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "dist/BigStudio").Path
+
+          Write-Host "===== PACKAGED DIRECTORIES ====="
+          Get-ChildItem "$root/_internal" -Directory |
+            Select-Object -ExpandProperty Name
+
+          Write-Host "===== PACKAGED NATIVE LIBRARIES ====="
+          Get-ChildItem $root -Recurse -File |
+            Where-Object { $_.Extension -in ".dll", ".pyd" } |
+            ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+
+          Write-Host "===== PACKAGED LICENSE FILES ====="
+          Get-ChildItem $root -Recurse -File |
+            Where-Object {
+              $_.Name -match "license|licence|copying|notice|copyright"
+            } |
+            ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+
+          Write-Host "===== LARGEST PACKAGED FILES ====="
+          Get-ChildItem $root -Recurse -File |
+            Sort-Object Length -Descending |
+            Select-Object -First 25 Name, @{
+              Name = "SizeMiB"
+              Expression = { [math]::Round($_.Length / 1MB, 2) }
+            }
+
+          Write-Host "===== TOTAL FILE COUNT ====="
+          (Get-ChildItem $root -Recurse -File | Measure-Object).Count
+
       - name: Test native Windows executable launch
         shell: pwsh
         run: |
