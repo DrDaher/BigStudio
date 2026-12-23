@@ -435,7 +435,7 @@ class MainWindow(QMainWindow):
         title.setStyleSheet("font-size: 26px; font-weight: bold;")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
-        version = QLabel("Version 0.2.0")
+        version = QLabel("Version 0.2.1")
         version.setStyleSheet("color: #999999; font-size: 12px;")
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(version)
@@ -1346,6 +1346,33 @@ class MainWindow(QMainWindow):
                 self.load_archive_directory()
             except Exception as error:
                 self.statusBar().showMessage(str(error))
+
+    def open_external_archive(self, filename):
+        path = Path(filename).expanduser().resolve()
+
+        if not path.is_file() or path.suffix.lower() != ".big":
+            return
+
+        if not self.stop_text_editing():
+            return
+
+        if not self.confirm_archive_close():
+            return
+
+        try:
+            archive = BigArchive(path)
+        except Exception as error:
+            QMessageBox.warning(self, "Open Archive", str(error))
+            return
+
+        self.current_path = path.parent
+        self.current_archive = archive
+        self.archive_directory = ""
+        self.skip_single_folders()
+        self.load_archive_directory()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def on_selection_changed(self, current, previous):
 

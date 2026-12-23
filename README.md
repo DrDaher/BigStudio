@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  macOS | Apple Silicon | Version 0.2.0 Beta
+  macOS | Apple Silicon | Version 0.2.1 Beta
 </p>
 
 ---
@@ -288,7 +288,7 @@ directory.
 
 ## Development Status
 
-Version 0.2.0 — Beta
+Version 0.2.1 — Beta
 
 BigStudio is under active development.
 

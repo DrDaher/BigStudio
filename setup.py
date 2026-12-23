@@ -4,6 +4,8 @@ DATA_FILES = [
     ("", ["LICENSE"]),
     ("", ["licenses"]),
     ("", ["resources/BigStudio-icon.png"]),
+    ("", ["resources/BigStudio-document.icns"]),
+    ("", ["resources/BigStudio-document.png"]),
 ]
 OPTIONS = {
     "argv_emulation": False,
@@ -23,14 +25,23 @@ OPTIONS = {
         "CFBundleName": "BigStudio",
         "CFBundleDisplayName": "BigStudio",
         "CFBundleIdentifier": "com.drdaher.bigstudio",
-        "CFBundleShortVersionString": "0.2.0",
-        "CFBundleVersion": "0.2.0",
+        "CFBundleShortVersionString": "0.2.1",
+        "CFBundleVersion": "0.2.1",
         "NSHighResolutionCapable": True,
+        "CFBundleDocumentTypes": [
+            {
+                "CFBundleTypeName": "BIG Archive",
+                "CFBundleTypeExtensions": ["big"],
+                "CFBundleTypeRole": "Editor",
+                "LSHandlerRank": "Alternate",
+                "CFBundleTypeIconFile": "BigStudio-document.icns",
+            },
+        ],
     },
 }
 setup(
     name="BigStudio",
-    version="0.2.0",
+    version="0.2.1",
     app=APP,
     data_files=DATA_FILES,
     options={"py2app": OPTIONS},
