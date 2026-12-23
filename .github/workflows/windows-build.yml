@@ -1,0 +1,80 @@
+name: BigStudio Windows x64 Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - development-windows
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python x64
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.2"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements-windows.txt
+
+      - name: Verify Python architecture
+        run: |
+          python --version
+          python -c "import struct; assert struct.calcsize('P') == 8; print('Windows x64 confirmed')"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-windows.txt
+          python -m pip check
+
+      - name: Validate source syntax
+        run: |
+          python -m compileall -q main.py core ui viewers
+
+      - name: Build Windows application
+        run: |
+          python -m PyInstaller --clean --noconfirm BigStudio-windows.spec
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          $required = @(
+            "dist/BigStudio/BigStudio.exe",
+            "dist/BigStudio/_internal/resources/BigStudio.ico",
+            "dist/BigStudio/_internal/resources/BigStudio-icon.png",
+            "dist/BigStudio/_internal/LICENSE",
+            "dist/BigStudio/_internal/licenses"
+          )
+
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) {
+              throw "Missing build component: $path"
+            }
+            Write-Host "PASS: $path"
+          }
+
+          Get-Item dist/BigStudio/BigStudio.exe |
+            Select-Object -ExpandProperty VersionInfo
+
+          $bytes = (Get-ChildItem dist/BigStudio -Recurse -File |
+            Measure-Object -Property Length -Sum).Sum
+
+          Write-Host "Bundle size: $([math]::Round($bytes / 1MB, 2)) MiB"
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BigStudio-Windows-x64
+          path: dist/BigStudio/
+          if-no-files-found: error
+          retention-days: 7
