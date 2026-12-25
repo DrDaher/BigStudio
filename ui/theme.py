@@ -63,12 +63,28 @@ QStatusBar {{
 QSplitter::handle {{
     background-color: {BORDER};
 }}
+QLineEdit#fileFilter {{
+    background-color: {TOOLBAR};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 12px;
+    selection-background-color: #594536;
+    selection-color: #FFFFFF;
+}}
+QLineEdit#fileFilter:hover {{
+    border-color: #555555;
+}}
+QLineEdit#fileFilter:focus {{
+    border-color: {ACCENT};
+}}
 QLabel#breadcrumb {{
     background-color: {TOOLBAR};
     color: {TEXT};
     border: 1px solid {BORDER};
     border-radius: 4px;
-    padding: 5px 8px;
+    padding: 3px 7px;
     font-size: 12px;
 }}
 """

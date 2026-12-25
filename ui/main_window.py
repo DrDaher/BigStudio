@@ -490,6 +490,8 @@ class MainWindow(QMainWindow):
         self.file_browser.itemDoubleClicked.connect(self.open_item)
 
         self.left_search_field = QLineEdit()
+        self.left_search_field.setObjectName("fileFilter")
+        self.left_search_field.setMinimumHeight(28)
         self.left_search_field.setPlaceholderText("Filter files...")
         self.left_search_field.setClearButtonEnabled(True)
         self.left_search_field.textChanged.connect(
@@ -497,7 +499,10 @@ class MainWindow(QMainWindow):
         )
 
         left_panel = QWidget()
+        left_panel.setMinimumWidth(180)
         left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(4, 4, 4, 4)
+        left_layout.setSpacing(4)
         from ui.favorites import FavoritesBar
 
         self.favorites_bar = FavoritesBar(
@@ -512,7 +517,7 @@ class MainWindow(QMainWindow):
         self.preview.setReadOnly(True)
         self.preview.setPlainText("No file selected")
         self.preview.setLineWrapMode(
-            QPlainTextEdit.LineWrapMode.NoWrap
+            QPlainTextEdit.LineWrapMode.WidgetWidth
         )
 
         font = self.preview.font()
@@ -646,10 +651,15 @@ class MainWindow(QMainWindow):
         )
 
         # Resizable panels
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        from ui.splitter import StudioSplitter
+
+        self.splitter = StudioSplitter(
+            Qt.Orientation.Horizontal
+        )
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(self.preview_stack)
         self.secondary_browser = SecondaryBrowser()
+        self.secondary_browser.setMinimumWidth(180)
 
         from ui.favorites import FavoritesManager
 
@@ -915,9 +925,15 @@ class MainWindow(QMainWindow):
         self.restoreGeometry(
             self.settings.value("window_geometry", b"")
         )
-        self.splitter.restoreState(
-            self.settings.value("splitter_state", b"")
-        )
+        if self.settings.value(
+            "layout_revision", 0, type=int
+        ) < 1:
+            self.splitter.setSizes([300, 600, 300])
+            self.settings.setValue("layout_revision", 1)
+        else:
+            self.splitter.restoreState(
+                self.settings.value("splitter_state", b"")
+            )
 
 
         from PySide6.QtWidgets import QApplication
@@ -3067,113 +3083,179 @@ class MainWindow(QMainWindow):
     def find_text(self, backward=False):
 
         if self.preview_stack.currentWidget() != self.text_panel:
-
             return
 
         query = self.find_input.text()
 
         if not query:
-
             return
 
+        document = self.preview.document()
+        cursor = self.preview.textCursor()
         flags = self.get_find_flags(backward)
 
-        if not self.preview.find(query, flags):
+        position = cursor.selectionStart()
 
-            cursor = self.preview.textCursor()
+        current_match = document.find(
+            query,
+            position,
+            self.get_find_flags()
+        )
 
-            if backward:
+        at_match = (
+            not current_match.isNull()
+            and current_match.selectionStart() == position
+        )
 
-                cursor.movePosition(QTextCursor.MoveOperation.End)
+        if not backward and at_match:
+            position = current_match.selectionEnd()
 
-            else:
+        match = document.find(
+            query,
+            position,
+            flags
+        )
 
-                cursor.movePosition(QTextCursor.MoveOperation.Start)
+        if match.isNull():
+            boundary = QTextCursor(document)
 
-            self.preview.setTextCursor(cursor)
+            boundary.movePosition(
+                QTextCursor.MoveOperation.End
+                if backward
+                else QTextCursor.MoveOperation.Start
+            )
 
-            self.preview.find(query, flags)
+            match = document.find(
+                query,
+                boundary,
+                flags
+            )
 
+        if match.isNull():
+            self.highlight_matches()
+            return
+
+        cursor = QTextCursor(document)
+        cursor.setPosition(match.selectionStart())
+
+        self.preview.setTextCursor(cursor)
         self.preview.ensureCursorVisible()
+        self.preview.setFocus()
+        self.highlight_matches()
      
 
     def highlight_matches(self):
+
         selections = []
+
+        editor_cursor = self.preview.textCursor()
+
         current_line = QTextEdit.ExtraSelection()
-        current_line.cursor = self.preview.textCursor()
+        current_line.cursor = QTextCursor(editor_cursor)
         current_line.cursor.clearSelection()
-        current_line.format.setBackground(QColor(CURRENT_LINE))
-        current_line.format.setProperty(
-            QTextFormat.Property.FullWidthSelection, True
+
+        current_line.format.setBackground(
+            QColor(CURRENT_LINE)
         )
+
+        current_line.format.setProperty(
+            QTextFormat.Property.FullWidthSelection,
+            True
+        )
+
         selections.append(current_line)
+
         query = self.find_input.text()
         count = 0
+
         if query and self.find_bar.isVisible():
+
             document = self.preview.document()
             cursor = QTextCursor(document)
             flags = self.get_find_flags()
+
             while True:
-                cursor = document.find(query, cursor, flags)
+
+                cursor = document.find(
+                    query,
+                    cursor,
+                    flags
+                )
+
                 if cursor.isNull():
                     break
+
                 selection = QTextEdit.ExtraSelection()
-                selection.cursor = cursor
-                selection.format.setBackground(QColor("#66552A"))
-                selection.format.setForeground(QColor("#FFFFFF"))
+                selection.cursor = QTextCursor(cursor)
+
+                active = (
+                    cursor.selectionStart()
+                    <= editor_cursor.position()
+                    < cursor.selectionEnd()
+                )
+
+                selection.format.setBackground(
+                    QColor(
+                        "#D99B50" if active else "#66552A"
+                    )
+                )
+
+                selection.format.setForeground(
+                    QColor(
+                        "#202020" if active else "#FFFFFF"
+                    )
+                )
+
                 selections.append(selection)
                 count += 1
+
         self.preview.setExtraSelections(selections)
+
         self.find_count.setText(
-            f"{count} match" if count == 1 else f"{count} matches"
+            f"{count} match"
+            if count == 1
+            else f"{count} matches"
         )
 
     def replace_current(self):
 
         if self.preview.isReadOnly():
-
             return
 
         query = self.find_input.text()
 
         if not query:
-
             return
 
         cursor = self.preview.textCursor()
-
         document = self.preview.document()
 
         match = document.find(
-
             query,
-
             cursor.selectionStart(),
-
             self.get_find_flags()
-
         )
 
         if (
-
             match.isNull()
-
-            or match.selectionStart() != cursor.selectionStart()
-
-            or match.selectionEnd() != cursor.selectionEnd()
-
+            or match.selectionStart()
+            != cursor.selectionStart()
         ):
-
             self.find_next()
-
             return
 
-        cursor.insertText(self.replace_input.text())
+        if (
+            cursor.hasSelection()
+            and match.selectionEnd()
+            != cursor.selectionEnd()
+        ):
+            self.find_next()
+            return
 
-        self.preview.setTextCursor(cursor)
+        match.insertText(self.replace_input.text())
 
+        self.preview.setTextCursor(match)
         self.highlight_matches()
-
         self.find_next()
 
     def replace_all(self):
@@ -3261,11 +3343,9 @@ class MainWindow(QMainWindow):
     def close_find_bar(self):
 
         self.find_bar.hide()
-
         self.replace_bar.hide()
 
-        self.preview.setExtraSelections([])
-
+        self.highlight_matches()
         self.preview.setFocus()
 
     def decode_text(self, data):
@@ -3783,6 +3863,18 @@ class MainWindow(QMainWindow):
         if item.isHidden():
             return False
 
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        if not isinstance(value, dict):
+            return False
+
+        if value.get("type") not in {"file", "directory"}:
+            return False
+
+        if value.get("type") == "file":
+            if value.get("entry") is None:
+                return False
+
         return (
             self.get_item_extension(item, browser)
             != ".w3d"
@@ -3822,6 +3914,10 @@ class MainWindow(QMainWindow):
         try:
             return (
                 (path.is_file() or path.is_dir())
+                and not (
+                    path.is_file()
+                    and path.suffix.lower() == ".w3d"
+                )
                 and not self.history_path_protected(path)
             )
 

@@ -358,8 +358,13 @@ class SecondaryBrowser(QWidget):
         self.breadcrumb_targets = {}
         self.breadcrumb.linkActivated.connect(self.navigate_breadcrumb)
         self.file_browser = SecondaryFileList(self)
+        from PySide6.QtCore import QSize
+
+        self.file_browser.setIconSize(QSize(16, 16))
         self.file_browser.setSpacing(0)
         self.search_field = QLineEdit()
+        self.search_field.setObjectName("fileFilter")
+        self.search_field.setMinimumHeight(28)
         self.search_field.setPlaceholderText("Filter files...")
         self.search_field.setClearButtonEnabled(True)
         self.search_field.textChanged.connect(self.filter_files)

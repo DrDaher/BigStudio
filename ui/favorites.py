@@ -142,7 +142,8 @@ class FavoritesBar(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(3)
+        layout.setSpacing(4)
+        breadcrumb.setMinimumHeight(28)
         layout.addWidget(breadcrumb, 1)
 
         self.star = QToolButton(self)
