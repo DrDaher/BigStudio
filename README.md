@@ -281,6 +281,8 @@ With the virtual environment activated, execute:
 ```bash
 python3 setup.py py2app
 python3 optimize_bundle.py
+codesign --force --deep --sign - --timestamp=none dist/BigStudio.app
+codesign --verify --deep --strict dist/BigStudio.app
 ```
 
 The generated standalone application will be available in the `dist`
