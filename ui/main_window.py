@@ -11,6 +11,7 @@ from ui.theme import ACCENT, TEXT, SECONDARY_TEXT
 from ui.theme import CURRENT_LINE
 from viewers.text_editor import TextEditor
 import sys
+import shutil
 from core.w3d_parser import parse_w3d, parse_skeleton, apply_skinning, parse_hierarchy_name
 from viewers.w3d_viewer import W3DViewer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
@@ -22,7 +23,7 @@ from ui.secondary_browser import SecondaryBrowser
 
 
 
-from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import Qt, QSettings, QStandardPaths
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtGui import QTextFormat
@@ -176,7 +177,7 @@ class MainWindow(QMainWindow):
                 can_assign_skeleton = suffix == ".w3d"
         else:
             path = Path(value)
-            can_extract = path.is_file() and path.suffix.lower() == ".big"
+            can_extract = path.is_file() or path.is_dir()
             can_assign = path.is_file() and path.suffix.lower() in {".dds", ".tga", ".png"}
             can_assign_skeleton = path.is_file() and path.suffix.lower() == ".w3d"
         w3d_active = self.preview_stack.currentWidget() == self.w3d_panel
@@ -199,10 +200,17 @@ class MainWindow(QMainWindow):
             menu.addAction("Assign Animation", lambda: self.assign_w3d_animation(item))
         menu.exec(browser.file_browser.viewport().mapToGlobal(position))
 
+
     def extract_selected_item_to(self):
-        item = self.file_browser.currentItem()
+        browser = self.get_active_file_panel()
+        item = browser.file_browser.currentItem()
+
         if item is not None:
-            self.extract_item(item, choose_destination=True)
+            self.extract_item(
+                item,
+                choose_destination=True,
+                browser=browser
+            )
 
     def delete_selected_item(self):
         if self.current_archive is None:
@@ -328,6 +336,24 @@ class MainWindow(QMainWindow):
             )
 
     def eventFilter(self, watched, event):
+        if event.type() in (
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.FocusIn
+        ):
+            if watched in (
+                getattr(self, "file_browser", None),
+                getattr(self, "left_browser_viewport", None)
+            ):
+                self.set_active_file_panel(self)
+
+            secondary = getattr(self, "secondary_browser", None)
+
+            if secondary is not None and watched in (
+                secondary.file_browser,
+                secondary.file_browser.viewport()
+            ):
+                self.set_active_file_panel(secondary)
+
         if watched in getattr(self, "w3d_drop_targets", ()):
             if event.type() in (
                 QEvent.Type.DragEnter,
@@ -463,6 +489,7 @@ class MainWindow(QMainWindow):
         self.audio_player = AudioPlayer(self)
         self.setWindowTitle("BigStudio")
         self.resize(1200, 800)
+        self.active_file_panel = None
         self.current_path = Path.home()
         self.settings = QSettings("BigStudio", "BigStudio")
         self.extraction_path = self.settings.value(
@@ -659,6 +686,16 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(self.preview_stack)
         self.secondary_browser = SecondaryBrowser()
+
+        self.active_file_panel = self
+
+        self.secondary_browser.file_browser.installEventFilter(self)
+        self.secondary_browser.file_browser.viewport().installEventFilter(self)
+        self.file_browser.installEventFilter(self)
+
+        self.secondary_browser.file_browser.currentItemChanged.connect(
+            self.update_extraction_actions
+        )
         self.secondary_browser.file_browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.secondary_browser.file_browser.customContextMenuRequested.connect(self.show_secondary_context_menu)
         self.splitter.addWidget(self.secondary_browser)
@@ -783,7 +820,21 @@ class MainWindow(QMainWindow):
         )
         self.find_escape_shortcut.activated.connect(self.close_find_bar)
         self.extract_shortcut = QShortcut(QKeySequence("Ctrl+E"), self.file_browser)
+        self.extract_shortcut.setContext(
+            Qt.ShortcutContext.WidgetShortcut
+        )
         self.extract_shortcut.activated.connect(self.extract_selected_item)
+
+        self.right_extract_shortcut = QShortcut(
+            QKeySequence("Ctrl+E"),
+            self.secondary_browser.file_browser
+        )
+        self.right_extract_shortcut.setContext(
+            Qt.ShortcutContext.WidgetShortcut
+        )
+        self.right_extract_shortcut.activated.connect(
+            self.extract_selected_item
+        )
 
         #Delete shortcut
         self.delete_shortcut = QShortcut(
@@ -1020,9 +1071,8 @@ class MainWindow(QMainWindow):
             else:
                 value = item.data(Qt.ItemDataRole.UserRole)
                 path = Path(value)
-                can_extract = path.is_file() and path.suffix.lower() == ".big"
+                can_extract = path.is_file() or path.is_dir()
         self.save_action.setEnabled(in_archive or not self.preview.isReadOnly())
-        self.extract_action.setEnabled(can_extract)
         self.add_action.setEnabled(in_archive)
         self.add_folder_action.setEnabled(in_archive)
         self.menu_save_action.setEnabled(
@@ -1030,8 +1080,7 @@ class MainWindow(QMainWindow):
         )
         self.menu_save_as_action.setEnabled(in_archive)
         self.menu_close_action.setEnabled(in_archive) 
-        self.menu_extract_action.setEnabled(can_extract)
-        self.menu_extract_to_action.setEnabled(can_extract)
+        self.update_extraction_actions()
         self.menu_add_action.setEnabled(in_archive)
         self.menu_add_folder_action.setEnabled(in_archive)
         self.menu_delete_action.setEnabled(
@@ -1961,94 +2010,274 @@ class MainWindow(QMainWindow):
                 self, "Conversion Error", str(error)
 
             )
-    def extract_selected_item(self):
-        item = self.file_browser.currentItem()
+
+    def set_active_file_panel(self, browser):
+        self.active_file_panel = browser
+        self.update_extraction_actions()
+
+    def get_active_file_panel(self):
+        return self.active_file_panel or self
+
+    def update_extraction_actions(self, *args):
+        if not hasattr(self, "extract_action"):
+            return
+
+        browser = self.get_active_file_panel()
+        item = browser.file_browser.currentItem()
+        enabled = False
+
         if item is not None:
-            self.extract_item(item)        
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if browser.current_archive is not None:
+                enabled = True
+            elif value:
+                path = Path(value)
+                enabled = path.is_file() or path.is_dir()
+
+        self.extract_action.setEnabled(enabled)
+        self.menu_extract_action.setEnabled(enabled)
+        self.menu_extract_to_action.setEnabled(enabled)
+
+    def extract_selected_item(self):
+        browser = self.get_active_file_panel()
+        item = browser.file_browser.currentItem()
+
+        if item is not None:
+            self.extract_item(item, browser=browser)
+
+
+    def extraction_destination(self, choose_destination=False):
+        desktop = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DesktopLocation
+        )
+        destination = Path(desktop) if desktop else Path.home() / "Desktop"
+
+        if choose_destination:
+            selected = QFileDialog.getExistingDirectory(
+                self,
+                "Select Extraction Directory",
+                str(destination)
+            )
+            if not selected:
+                return None
+            destination = Path(selected)
+
+        return destination.resolve()
+
+    def confirm_extraction_overwrite(self, output_path, state):
+        if not output_path.exists():
+            return True
+
+        if state["skip_all"]:
+            return False
+
+        if state["overwrite_all"]:
+            return True
+
+        answer = QMessageBox.question(
+            self,
+            "Confirm Overwrite",
+            f"{output_path.name} already exists.\n"
+            "Do you want to overwrite it?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.YesToAll |
+            QMessageBox.StandardButton.No |
+            QMessageBox.StandardButton.NoToAll |
+            QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.No
+        )
+
+        if answer == QMessageBox.StandardButton.Cancel:
+            state["cancelled"] = True
+            return False
+
+        if answer == QMessageBox.StandardButton.NoToAll:
+            state["skip_all"] = True
+            return False
+
+        if answer == QMessageBox.StandardButton.YesToAll:
+            state["overwrite_all"] = True
+            return True
+
+        return answer == QMessageBox.StandardButton.Yes
+
+    def copy_local_item(self, source_path, destination, state):
+        source_path = source_path.resolve()
+        target = destination / source_path.name
+
+        if target.resolve() == source_path:
+            raise ValueError(
+                "The source and destination are the same."
+            )
+
+        if source_path.is_dir():
+            if target.resolve().is_relative_to(source_path):
+                raise ValueError(
+                    "Cannot copy a folder into itself."
+                )
+
+        def copy_entry(src, dst):
+            if state["cancelled"]:
+                return
+
+            if src.is_symlink():
+                state["skipped_links"] += 1
+                return
+
+            if dst.is_symlink():
+                raise ValueError(
+                    f"Cannot overwrite a symbolic link: {dst}"
+                )
+
+            if src.is_dir():
+                if dst.exists() and not dst.is_dir():
+                    raise ValueError(
+                        f"Destination is not a folder: {dst}"
+                    )
+
+                dst.mkdir(parents=True, exist_ok=True)
+
+                for child in src.iterdir():
+                    copy_entry(child, dst / child.name)
+                    if state["cancelled"]:
+                        break
+
+            elif src.is_file():
+                if dst.exists() and not dst.is_file():
+                    raise ValueError(
+                        f"Destination is not a file: {dst}"
+                    )
+
+                if not self.confirm_extraction_overwrite(dst, state):
+                    return
+
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                state["copied"] += 1
+
+        copy_entry(source_path, target)
 
     def extract_item(self, item, choose_destination=False, browser=None):
         value = item.data(Qt.ItemDataRole.UserRole)
-        archive = self.current_archive if browser is None else browser.current_archive
-        whole_archive = archive is None
+
+        archive = (
+            self.current_archive
+            if browser is None
+            else browser.current_archive
+        )
+
+        state = {
+            "overwrite_all": False,
+            "skip_all": False,
+            "cancelled": False,
+            "copied": 0,
+            "skipped_links": 0
+        }
+
         try:
+            destination = self.extraction_destination(
+                choose_destination
+            )
+
+            if destination is None:
+                return
+
+            destination.mkdir(parents=True, exist_ok=True)
+            whole_archive = archive is None
+
             if whole_archive:
                 path = Path(value)
-                if not path.is_file() or path.suffix.lower() != ".big":
-                    return
-                archive = BigArchive(path)
-            destination = self.extraction_path
-            if choose_destination or not destination:
-                destination = QFileDialog.getExistingDirectory(
-                    self,
-                    "Select Extraction Directory",
-                    destination or str(Path.home())
-                )
-                if not destination:
-                    return
-                if not choose_destination:
-                    self.extraction_path = destination
-                    self.settings.setValue(
-                        "extraction_path", destination
+
+                if path.is_symlink():
+                    raise ValueError(
+                        "Symbolic links are not supported for extraction."
                     )
-            destination = Path(destination).resolve()
+
+                if path.is_file() and path.suffix.lower() == ".big":
+                    archive = BigArchive(path)
+                else:
+                    self.copy_local_item(path, destination, state)
+                    self.report_extraction(state)
+                    return
+
             if whole_archive:
                 entries = archive.entries
+
             elif value["type"] == "file":
                 entries = [value["entry"]]
+
             else:
                 prefix = value["path"] + "/"
                 entries = [
-                    entry
-                    for entry in archive.entries
+                    entry for entry in archive.entries
                     if entry.name.startswith(prefix)
                 ]
-            overwrite_all = False
-            skip_all = False    
+
             for entry in entries:
                 if whole_archive:
                     relative_path = Path(entry.name)
+
                 elif value["type"] == "file":
                     relative_path = Path(entry.name).name
+
                 else:
-                    relative_path = entry.name[len(prefix):]
                     relative_path = (
-                        Path(value["path"]).name / Path(relative_path)
+                        Path(value["path"]).name /
+                        Path(entry.name[len(prefix):])
                     )
-                output_path = (destination / relative_path).resolve()
-                if not output_path.is_relative_to(destination):
-                    raise ValueError(f"Unsafe archive path: {entry.name}")
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                if output_path.exists():
-                    if skip_all:
-                        continue
-                    if not overwrite_all:
-                        answer = QMessageBox.question(
-                            self,
-                            "Confirm Overwrite",
-                            f"{output_path.name} already exists.\n"
-                            "Do you want to overwrite it?",
-                            QMessageBox.StandardButton.Yes |
-                            QMessageBox.StandardButton.YesToAll |
-                            QMessageBox.StandardButton.No |
-                            QMessageBox.StandardButton.NoToAll |
-                            QMessageBox.StandardButton.Cancel,
-                            QMessageBox.StandardButton.No
-                        )
-                        if answer == QMessageBox.StandardButton.Cancel:
-                            return
-                        if answer == QMessageBox.StandardButton.No:
-                            continue
-                        if answer == QMessageBox.StandardButton.NoToAll:
-                            skip_all = True
-                            continue
-                        if answer == QMessageBox.StandardButton.YesToAll:
-                            overwrite_all = True
+
+                output_path = destination / relative_path
+
+                if not output_path.resolve().is_relative_to(destination):
+                    raise ValueError(
+                        f"Unsafe archive path: {entry.name}"
+                    )
+
+                if output_path.is_symlink():
+                    raise ValueError(
+                        f"Cannot overwrite a symbolic link: {output_path}"
+                    )
+
+                if not self.confirm_extraction_overwrite(
+                    output_path, state
+                ):
+                    if state["cancelled"]:
+                        break
+                    continue
+
+                output_path.parent.mkdir(
+                    parents=True,
+                    exist_ok=True
+                )
+
                 data = archive.read_file(entry)
                 output_path.write_bytes(data)
+                state["copied"] += 1
+
+            self.report_extraction(state)
+
         except Exception as error:
             QMessageBox.critical(
-                self, "Extraction Error", str(error)
+                self,
+                "Extraction Error",
+                str(error)
             )
+
+    def report_extraction(self, state):
+        count = state["copied"]
+
+        if state["cancelled"]:
+            message = f"Extraction cancelled — {count} file(s) copied"
+        else:
+            message = f"Extraction complete — {count} file(s) copied"
+
+        if state["skipped_links"]:
+            message += (
+                f" | {state['skipped_links']} symbolic link(s) skipped"
+            )
+
+        self.statusBar().showMessage(message, 6000)
 
 
 
@@ -2503,45 +2732,71 @@ class MainWindow(QMainWindow):
                     self.convert_image_item(item, fmt)
             )
 
+
     def show_context_menu(self, position):
         item = self.file_browser.itemAt(position)
+
         if item is None:
             return
+
         self.file_browser.setCurrentItem(item)
+
         if self.file_browser.currentItem() != item:
             return
+
         menu = QMenu(self)
         value = item.data(Qt.ItemDataRole.UserRole)
+
         if self.current_archive is not None:
-            menu.addAction("Extract", lambda: self.extract_item(item))
+            menu.addAction(
+                "Extract",
+                lambda: self.extract_item(item)
+            )
             menu.addAction(
                 "Extract to...",
-                lambda: self.extract_item(item, choose_destination=True)
+                lambda: self.extract_item(
+                    item, choose_destination=True
+                )
             )
             menu.addSeparator()
+
             if value["type"] == "file":
                 menu.addAction(
-                    "Replace...", lambda: self.replace_item(item)
+                    "Replace...",
+                    lambda: self.replace_item(item)
                 )
                 extension = Path(value["entry"].name).suffix.lower()
                 self.add_conversion_menu(menu, item, extension)
-            menu.addAction("Rename", lambda: self.rename_item(item))
-            menu.addAction("Delete", lambda: self.delete_item(item))
+
+            menu.addAction(
+                "Rename",
+                lambda: self.rename_item(item)
+            )
+            menu.addAction(
+                "Delete",
+                lambda: self.delete_item(item)
+            )
+
         else:
             path = Path(value)
-            if path.is_file():
-                if path.suffix.lower() == ".big":
-                    menu.addAction(
-                        "Extract", lambda: self.extract_item(item)
+
+            if path.is_file() or path.is_dir():
+                menu.addAction(
+                    "Extract",
+                    lambda: self.extract_item(item)
+                )
+                menu.addAction(
+                    "Extract to...",
+                    lambda: self.extract_item(
+                        item, choose_destination=True
                     )
-                    menu.addAction(
-                        "Extract to...",
-                        lambda: self.extract_item(item, choose_destination=True)
-                    )
-                else:
-                    self.add_conversion_menu(
-                        menu, item, path.suffix.lower()
-                    )
+                )
+
+            if path.is_file() and path.suffix.lower() != ".big":
+                self.add_conversion_menu(
+                    menu, item, path.suffix.lower()
+                )
+
         if not menu.isEmpty():
             menu.exec(
                 self.file_browser.viewport().mapToGlobal(position)
