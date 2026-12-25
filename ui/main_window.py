@@ -717,6 +717,26 @@ class MainWindow(QMainWindow):
             self.close_archive,
             QKeySequence("Ctrl+W")
         )
+        self.file_menu.addSeparator()
+
+        self.settings_action = QAction("Settings…", self)
+
+        self.settings_action.setMenuRole(
+            QAction.MenuRole.PreferencesRole
+        )
+
+        self.settings_action.setShortcut(
+            QKeySequence("Ctrl+,")
+        )
+
+        self.settings_action.triggered.connect(
+            self.show_settings
+        )
+
+        self.file_menu.addAction(
+            self.settings_action
+        )
+
         self.edit_menu = menu.addMenu("Edit")
 
         self.menu_undo_action = self.edit_menu.addAction("Undo")
@@ -959,6 +979,12 @@ class MainWindow(QMainWindow):
             if has_files or len(directories) != 1:
                 break
             self.archive_directory = prefix + next(iter(directories))
+
+    def show_settings(self):
+        from ui.settings_dialog import SettingsDialog
+
+        dialog = SettingsDialog(self)
+        dialog.exec()
 
     def show_path_menu(self, position):
         self.favorites_bar.show_path_menu(position)
