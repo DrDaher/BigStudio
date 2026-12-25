@@ -1554,6 +1554,187 @@ class MainWindow(QMainWindow):
             browser.file_browser.setFocus()
             self.update_edit_menu()
 
+    def prepare_archive_drag(self, archive, value):
+        import tempfile
+
+        if not hasattr(self, "_archive_drag_storage"):
+            self._archive_drag_storage = (
+                tempfile.TemporaryDirectory(
+                    prefix="BigStudio-Drag-"
+                )
+            )
+
+        root = Path(
+            self._archive_drag_storage.name
+        ).resolve()
+
+        destination = Path(
+            tempfile.mkdtemp(
+                prefix="extract-",
+                dir=str(root)
+            )
+        ).resolve()
+
+        if value["type"] == "file":
+            entry = value["entry"]
+            entries = [entry]
+            prefix = None
+            name = Path(entry.name).name
+
+        elif value["type"] == "directory":
+            prefix = value["path"] + "/"
+            name = Path(value["path"]).name
+
+            entries = [
+                entry for entry in archive.entries
+                if entry.name.startswith(prefix)
+            ]
+
+        else:
+            raise ValueError("Unsupported archive item.")
+
+        if not entries:
+            raise ValueError("Archive item is empty.")
+
+        if name in ("", ".", ".."):
+            raise ValueError("Invalid archive item name.")
+
+        target = destination / name
+
+        if not target.resolve().is_relative_to(destination):
+            raise ValueError("Unsafe archive item name.")
+
+        try:
+            for entry in entries:
+                if prefix is None:
+                    output = target
+
+                else:
+                    relative = Path(
+                        entry.name[len(prefix):]
+                    )
+
+                    if (
+                        relative.is_absolute()
+                        or ".." in relative.parts
+                    ):
+                        raise ValueError(
+                            f"Unsafe archive path: {entry.name}"
+                        )
+
+                    output = target / relative
+
+                if not output.resolve().is_relative_to(destination):
+                    raise ValueError(
+                        f"Unsafe archive path: {entry.name}"
+                    )
+
+                output.parent.mkdir(
+                    parents=True,
+                    exist_ok=True
+                )
+
+                with output.open("xb") as stream:
+                    stream.write(
+                        archive.read_file(entry)
+                    )
+
+            return target
+
+        except Exception:
+            shutil.rmtree(
+                destination,
+                ignore_errors=True
+            )
+            raise
+
+    def handle_archive_drop(
+        self, browser, paths, destination
+    ):
+        if browser.current_archive is not None:
+            return False
+
+        if not hasattr(self, "_archive_drag_storage"):
+            return False
+
+        if not self.stop_text_editing():
+            return False
+
+        destination = Path(destination).resolve()
+
+        if not destination.is_dir():
+            return False
+
+        root = Path(
+            self._archive_drag_storage.name
+        ).resolve()
+
+        state = {
+            "cancelled": False,
+            "skip_all": False,
+            "overwrite_all": False,
+            "skipped_links": 0,
+            "copied": 0
+        }
+
+        errors = []
+
+        for path in paths:
+            if state["cancelled"]:
+                break
+
+            try:
+                path = Path(path).resolve()
+
+                if not path.is_relative_to(root):
+                    raise ValueError(
+                        "Invalid archive drag source."
+                    )
+
+                target = destination / path.name
+
+                if (
+                    self.history_path_exists(target)
+                    and self.history_path_protected(target)
+                ):
+                    raise ValueError(
+                        "Destination item is currently in use."
+                    )
+
+                self.copy_local_item(
+                    path,
+                    destination,
+                    state
+                )
+
+            except Exception as error:
+                errors.append(
+                    f"{path.name}: {error}"
+                )
+
+        if state["copied"]:
+            self.clear_filesystem_history()
+
+        for panel in (self, self.secondary_browser):
+            if panel.current_archive is None:
+                panel.load_directory()
+
+        self.set_active_file_panel(browser)
+        browser.file_browser.setFocus()
+
+        self.report_extraction(state)
+
+        if errors:
+            QMessageBox.warning(
+                self,
+                "Archive Drop",
+                "\\n".join(errors)
+            )
+
+        self.update_edit_menu()
+
+        return state["copied"] > 0
+
     def handle_filesystem_drop(
         self, browser, paths, destination
     ):

@@ -66,20 +66,32 @@ class SecondaryFileList(QListWidget):
 
         try:
             if self.browser.current_archive is not None:
-                if value["type"] != "file":
-                    return
+                archive = self.browser.current_archive
 
-                entry = value["entry"]
+                window = self.window()
 
-                if Path(entry.name).suffix.lower() != ".w3d":
-                    return
+                path = window.prepare_archive_drag(
+                    archive,
+                    value
+                )
 
-                data = self.browser.current_archive.read_file(entry)
+                mime_data.setUrls([
+                    QUrl.fromLocalFile(str(path))
+                ])
 
                 mime_data.setData(
-                    "application/x-bigstudio-w3d",
-                    QByteArray(data)
+                    "application/x-bigstudio-archive-item",
+                    QByteArray(b"1")
                 )
+
+                if (
+                    value["type"] == "file"
+                    and path.suffix.lower() == ".w3d"
+                ):
+                    mime_data.setData(
+                        "application/x-bigstudio-w3d",
+                        QByteArray(path.read_bytes())
+                    )
 
             else:
                 paths = []
@@ -253,11 +265,21 @@ class SecondaryFileList(QListWidget):
 
         window = self.window()
 
-        handler = getattr(
-            window,
-            "handle_filesystem_drop",
-            None
-        )
+        if event.mimeData().hasFormat(
+            "application/x-bigstudio-archive-item"
+        ):
+            handler = getattr(
+                window,
+                "handle_archive_drop",
+                None
+            )
+
+        else:
+            handler = getattr(
+                window,
+                "handle_filesystem_drop",
+                None
+            )
 
         if not callable(handler):
             event.ignore()
