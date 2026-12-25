@@ -69,12 +69,13 @@ from PySide6.QtGui import (
 
 class MainWindow(QMainWindow):
 
-    def assign_w3d_texture(self, item):
+    def assign_w3d_texture(self, item, browser=None):
         target = self.w3d_info.texture_list.currentItem()
         if target is None:
             QMessageBox.information(self, "Assign Texture", "Select a texture in the W3D texture list first.")
             return
-        browser = self.secondary_browser
+        if browser is None:
+            browser = self.secondary_browser
         value = item.data(Qt.ItemDataRole.UserRole)
         try:
             if browser.current_archive is not None:
@@ -85,8 +86,9 @@ class MainWindow(QMainWindow):
         except Exception as error:
             QMessageBox.critical(self, "Texture Assignment Error", str(error))
 
-    def assign_w3d_skeleton(self, item):
-        browser = self.secondary_browser
+    def assign_w3d_skeleton(self, item, browser=None):
+        if browser is None:
+            browser = self.secondary_browser
         value = item.data(Qt.ItemDataRole.UserRole)
         try:
             if browser.current_archive is not None:
@@ -160,45 +162,15 @@ class MainWindow(QMainWindow):
                 str(error)
             )
 
+
     def show_secondary_context_menu(self, position):
         browser = self.secondary_browser
         item = browser.file_browser.itemAt(position)
-        if item is None:
-            return
-        value = item.data(Qt.ItemDataRole.UserRole)
-        can_extract = False
-        can_assign = False
-        can_assign_skeleton = False
-        if browser.current_archive is not None:
-            can_extract = True
-            if value["type"] == "file":
-                suffix = Path(value["entry"].name).suffix.lower()
-                can_assign = suffix in {".dds", ".tga", ".png"}
-                can_assign_skeleton = suffix == ".w3d"
-        else:
-            path = Path(value)
-            can_extract = path.is_file() or path.is_dir()
-            can_assign = path.is_file() and path.suffix.lower() in {".dds", ".tga", ".png"}
-            can_assign_skeleton = path.is_file() and path.suffix.lower() == ".w3d"
-        w3d_active = self.preview_stack.currentWidget() == self.w3d_panel
-        can_assign = can_assign and w3d_active
-        can_assign_skeleton = can_assign_skeleton and w3d_active
-        if not can_extract and not can_assign and not can_assign_skeleton:
-            return
-        browser.file_browser.setCurrentItem(item)
-        menu = QMenu(self)
-        if can_extract:
-            menu.addAction("Extract", lambda: self.extract_item(item, False, browser))
-            menu.addAction("Extract To...", lambda: self.extract_item(item, True, browser))
-        if can_assign or can_assign_skeleton:
-            if can_extract:
-                menu.addSeparator()
-        if can_assign:
-            menu.addAction("Assign Texture", lambda: self.assign_w3d_texture(item))
-        if can_assign_skeleton:
-            menu.addAction("Assign Skeleton", lambda: self.assign_w3d_skeleton(item))
-            menu.addAction("Assign Animation", lambda: self.assign_w3d_animation(item))
-        menu.exec(browser.file_browser.viewport().mapToGlobal(position))
+
+        if item is not None:
+            self.show_file_context_menu(
+                browser, item, position
+            )
 
 
     def extract_selected_item_to(self):
@@ -241,6 +213,7 @@ class MainWindow(QMainWindow):
         self.archive_directory = ""
         self.load_directory()
 
+
     def can_assign_left_animation(self, item):
         if item is None:
             return False
@@ -251,30 +224,14 @@ class MainWindow(QMainWindow):
         if self.w3d_viewer.model is None:
             return False
 
-        value = item.data(Qt.ItemDataRole.UserRole)
+        return self.get_item_extension(item, self) in {
+            ".w3d", ".dds", ".tga", ".png"
+        }
 
-        if self.current_archive is not None:
-            return (
-                value["type"] == "file"
-                and Path(value["entry"].name).suffix.lower() == ".w3d"
-            )
-
-        path = Path(value)
-        return path.is_file() and path.suffix.lower() == ".w3d"
 
     def show_left_animation_menu(self, item, position):
-        menu = QMenu(self)
-        menu.addAction(
-            "Assign Animation",
-            lambda: self.assign_w3d_animation(item, self)
-        )
-        menu.addSeparator()
-        menu.addAction(
-            "File Options...",
-            lambda: self.show_context_menu(position)
-        )
-        menu.exec(
-            self.file_browser.viewport().mapToGlobal(position)
+        self.show_file_context_menu(
+            self, item, position
         )
 
     def can_accept_w3d_drop(self, mime_data):
@@ -752,7 +709,17 @@ class MainWindow(QMainWindow):
         self.view_menu.addAction("Home Directory", self.go_home)
         self.tools_menu = menu.addMenu("Tools")
         self.menu_extract_action = self.tools_menu.addAction("Extract", self.extract_selected_item)
-        self.menu_extract_to_action = self.tools_menu.addAction("Extract To...", self.extract_selected_item_to)
+        self.menu_extract_to_action = self.tools_menu.addAction(
+            "Extract to...", self.extract_selected_item_to
+        )
+
+        self.menu_extract_action.setShortcut(
+            QKeySequence("Ctrl+E")
+        )
+
+        self.menu_extract_to_action.setShortcut(
+            QKeySequence("Ctrl+Shift+E")
+        )
         self.tools_menu.addSeparator()
         self.menu_add_action = self.tools_menu.addAction("Add Files...", self.add_files)
         self.menu_add_folder_action = self.tools_menu.addAction("Add Folder...", self.add_folder)
@@ -819,23 +786,6 @@ class MainWindow(QMainWindow):
             Qt.ShortcutContext.WidgetWithChildrenShortcut
         )
         self.find_escape_shortcut.activated.connect(self.close_find_bar)
-        self.extract_shortcut = QShortcut(QKeySequence("Ctrl+E"), self.file_browser)
-        self.extract_shortcut.setContext(
-            Qt.ShortcutContext.WidgetShortcut
-        )
-        self.extract_shortcut.activated.connect(self.extract_selected_item)
-
-        self.right_extract_shortcut = QShortcut(
-            QKeySequence("Ctrl+E"),
-            self.secondary_browser.file_browser
-        )
-        self.right_extract_shortcut.setContext(
-            Qt.ShortcutContext.WidgetShortcut
-        )
-        self.right_extract_shortcut.activated.connect(
-            self.extract_selected_item
-        )
-
         #Delete shortcut
         self.delete_shortcut = QShortcut(
             QKeySequence("Delete"), self.file_browser
@@ -1851,164 +1801,152 @@ class MainWindow(QMainWindow):
 
             return data.decode("cp1252", errors="replace")   
 
-    def convert_image_item(self, item, target_format):
+    def convert_image_item(self, item, target_format, browser=None):
+        if browser is None:
+            browser = self
+
+        if item is None:
+            return
 
         value = item.data(Qt.ItemDataRole.UserRole)
+        target_format = target_format.upper()
 
         try:
+            source_path = None
 
-            if self.current_archive is not None:
-
+            if browser.current_archive is not None:
                 entry = value["entry"]
-
                 source_name = Path(entry.name).name
-
-                data = self.current_archive.read_file(entry)
-
+                data = browser.current_archive.read_file(entry)
             else:
-
-                path = Path(value)
-
-                source_name = path.name
-
-                data = path.read_bytes()
+                source_path = Path(value)
+                source_name = source_path.name
+                data = source_path.read_bytes()
 
             output_name = Path(source_name).with_suffix(
-
                 f".{target_format.lower()}"
-
             )
 
-            filename, _ = QFileDialog.getSaveFileName(
+            destination = self.extraction_destination()
 
-                self,
-
-                f"Convert to {target_format.upper()}",
-
-                str(self.current_path / output_name),
-
-                f"{target_format.upper()} Images (*.{target_format.lower()})"
-
-            )
-
-            if not filename:
-
+            if destination is None:
                 return
 
-            output_path = Path(filename)
+            output_path = Path(destination) / output_name
 
-            if output_path.suffix.lower() != f".{target_format.lower()}":
-
-                output_path = output_path.with_suffix(
-
-                    f".{target_format.lower()}"
-
-                )
-
-            if output_path.exists() and output_path != Path(filename):
-
+            if output_path.is_symlink():
                 QMessageBox.warning(
-
                     self,
-
                     "Conversion",
+                    "Cannot overwrite a symbolic link."
+                )
+                return
 
-                    "The output file already exists."
-
+            if source_path is not None:
+                same_source = (
+                    source_path.resolve() == output_path.resolve()
                 )
 
-                return
+                if output_path.exists():
+                    same_source = (
+                        same_source
+                        or source_path.samefile(output_path)
+                    )
+
+                if same_source:
+                    QMessageBox.warning(
+                        self,
+                        "Conversion",
+                        "The original image cannot be overwritten."
+                    )
+                    return
+
+            if output_path.exists():
+                if not output_path.is_file():
+                    QMessageBox.warning(
+                        self,
+                        "Conversion",
+                        "The output path is not a regular file."
+                    )
+                    return
+
+                with output_path.open("rb") as existing:
+                    if existing.read(4) in (b"BIGF", b"BIG4"):
+                        QMessageBox.warning(
+                            self,
+                            "Conversion",
+                            "Cannot overwrite a BIG archive."
+                        )
+                        return
+
+                answer = QMessageBox.question(
+                    self,
+                    "Confirm Overwrite",
+                    f"{output_path.name} already exists.\n"
+                    "Do you want to overwrite it?",
+                    QMessageBox.StandardButton.Yes
+                    | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No
+                )
+
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
 
             compression = None
 
-            if target_format.upper() == "DDS":
-
+            if target_format == "DDS":
                 choice, accepted = QInputDialog.getItem(
-
                     self,
-
                     "DDS Compression",
-
                     "Select compression format:",
-
                     [
-
                         "Uncompressed RGBA",
-
                         "DXT1",
-
                         "DXT3",
-
                         "DXT5"
-
                     ],
-
                     3,
-
                     False
-
                 )
 
                 if not accepted:
-
                     return
 
                 if choice != "Uncompressed RGBA":
-
                     compression = choice
 
             mipmaps = False
 
-            if target_format.upper() == "DDS":
-
+            if target_format == "DDS":
                 answer = QMessageBox.question(
-
                     self,
-
                     "DDS Mipmaps",
-
                     "Generate mipmaps?",
-
                     QMessageBox.StandardButton.Yes
-
                     | QMessageBox.StandardButton.No
-
                     | QMessageBox.StandardButton.Cancel,
-
                     QMessageBox.StandardButton.Yes
-
                 )
 
                 if answer == QMessageBox.StandardButton.Cancel:
-
                     return
 
                 mipmaps = answer == QMessageBox.StandardButton.Yes
 
             convert_image(
-
                 data,
-
                 output_path,
-
                 compression,
-
                 mipmaps=mipmaps
-
             )
 
             self.statusBar().showMessage(
-
-                f"Image converted to {target_format.upper()}", 3000
-
+                f"Image converted: {output_path}", 5000
             )
 
         except Exception as error:
-
             QMessageBox.critical(
-
                 self, "Conversion Error", str(error)
-
             )
 
     def set_active_file_panel(self, browser):
@@ -2691,116 +2629,218 @@ class MainWindow(QMainWindow):
             return True
         return False
 
+
+    def get_item_extension(self, item, browser=None):
+        if browser is None:
+            browser = self
+
+        if item is None:
+            return ""
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+
+        if browser.current_archive is not None:
+            if value["type"] != "file":
+                return ""
+
+            return Path(value["entry"].name).suffix.lower()
+
+        path = Path(value)
+
+        if not path.is_file():
+            return ""
+
+        return path.suffix.lower()
+
+    def populate_conversion_menu(self, menu, item, browser):
+        extension = self.get_item_extension(item, browser)
+        formats = {".dds", ".tga", ".png"}
+
+        if extension not in formats:
+            return False
+
+        for target in sorted(formats - {extension}):
+            target_format = target[1:].upper()
+
+            menu.addAction(
+                target_format,
+                lambda checked=False, fmt=target_format:
+                    self.convert_image_item(item, fmt, browser)
+            )
+
+        return True
+
     def update_conversion_menu(self):
         self.conversion_menu.clear()
-        self.conversion_menu.setEnabled(False)
-        item = self.file_browser.currentItem()
-        if item is None:
-            return
-        value = item.data(Qt.ItemDataRole.UserRole)
-        if self.current_archive is not None:
-            if value["type"] != "file":
-                return
-            extension = Path(value["entry"].name).suffix.lower()
-        else:
-            path = Path(value)
-            if not path.is_file():
-                return
-            extension = path.suffix.lower()
-        formats = {".dds", ".tga", ".png"}
-        if extension not in formats:
-            return
-        for target in sorted(formats - {extension}):
-            target_format = target[1:].upper()
-            self.conversion_menu.addAction(
-                target_format,
-                lambda checked=False, fmt=target_format:
-                    self.convert_image_item(item, fmt)
-            )
-        self.conversion_menu.setEnabled(True)
 
-    def add_conversion_menu(self, menu, item, extension):
-        formats = {".dds", ".tga", ".png"}
-        if extension not in formats:
+        browser = self.get_active_file_panel()
+        item = browser.file_browser.currentItem()
+
+        enabled = self.populate_conversion_menu(
+            self.conversion_menu,
+            item,
+            browser
+        )
+
+        self.conversion_menu.setEnabled(enabled)
+
+
+    def add_conversion_menu(
+        self, menu, item, extension, browser=None
+    ):
+        if browser is None:
+            browser = self
+
+        if extension not in {".dds", ".tga", ".png"}:
             return
+
         convert_menu = menu.addMenu("Convert to")
-        for target in sorted(formats - {extension}):
-            target_format = target[1:].upper()
-            convert_menu.addAction(
-                target_format,
-                lambda checked=False, fmt=target_format:
-                    self.convert_image_item(item, fmt)
-            )
+
+        self.populate_conversion_menu(
+            convert_menu,
+            item,
+            browser
+        )
+
 
 
     def show_context_menu(self, position):
         item = self.file_browser.itemAt(position)
 
-        if item is None:
-            return
+        if item is not None:
+            self.show_file_context_menu(
+                self, item, position
+            )
 
-        self.file_browser.setCurrentItem(item)
+    def show_file_context_menu(
+        self, browser, item, position
+    ):
+        self.set_active_file_panel(browser)
 
-        if self.file_browser.currentItem() != item:
-            return
+        value = item.data(Qt.ItemDataRole.UserRole)
+        extension = self.get_item_extension(item, browser)
+
+        w3d_active = (
+            self.preview_stack.currentWidget() == self.w3d_panel
+            and self.w3d_viewer.model is not None
+        )
+
+        preserve_preview = (
+            browser is self
+            and w3d_active
+            and extension in {
+                ".w3d", ".dds", ".tga", ".png"
+            }
+        )
+
+        if not preserve_preview:
+            browser.file_browser.setCurrentItem(item)
+
+            if browser.file_browser.currentItem() != item:
+                return
 
         menu = QMenu(self)
-        value = item.data(Qt.ItemDataRole.UserRole)
 
-        if self.current_archive is not None:
+        if browser.current_archive is not None:
+            can_extract = True
+        else:
+            path = Path(value)
+            can_extract = path.is_file() or path.is_dir()
+
+        if can_extract:
             menu.addAction(
                 "Extract",
-                lambda: self.extract_item(item)
+                lambda: self.extract_item(
+                    item, False, browser
+                )
             )
+
             menu.addAction(
                 "Extract to...",
                 lambda: self.extract_item(
-                    item, choose_destination=True
+                    item, True, browser
                 )
             )
-            menu.addSeparator()
+
+        if extension in {".dds", ".tga", ".png"}:
+            if not menu.isEmpty():
+                menu.addSeparator()
+
+            self.add_conversion_menu(
+                menu, item, extension, browser
+            )
+
+        if w3d_active:
+            if extension in {".dds", ".tga", ".png"}:
+                if not menu.isEmpty():
+                    menu.addSeparator()
+
+                menu.addAction(
+                    "Assign Texture",
+                    lambda: self.assign_w3d_texture(
+                        item, browser
+                    )
+                )
+
+            elif extension == ".w3d":
+                if not menu.isEmpty():
+                    menu.addSeparator()
+
+                menu.addAction(
+                    "Assign Skeleton",
+                    lambda: self.assign_w3d_skeleton(
+                        item, browser
+                    )
+                )
+
+                menu.addAction(
+                    "Assign Animation",
+                    lambda: self.assign_w3d_animation(
+                        item, browser
+                    )
+                )
+
+        if browser is self and self.current_archive is not None:
+            if not menu.isEmpty():
+                menu.addSeparator()
 
             if value["type"] == "file":
                 menu.addAction(
                     "Replace...",
                     lambda: self.replace_item(item)
                 )
-                extension = Path(value["entry"].name).suffix.lower()
-                self.add_conversion_menu(menu, item, extension)
 
-            menu.addAction(
-                "Rename",
-                lambda: self.rename_item(item)
-            )
+            if extension != ".w3d":
+                menu.addAction(
+                    "Rename",
+                    lambda: self.rename_item(item)
+                )
+
             menu.addAction(
                 "Delete",
-                lambda: self.delete_item(item)
+                lambda: self.confirm_context_delete(item)
             )
-
-        else:
-            path = Path(value)
-
-            if path.is_file() or path.is_dir():
-                menu.addAction(
-                    "Extract",
-                    lambda: self.extract_item(item)
-                )
-                menu.addAction(
-                    "Extract to...",
-                    lambda: self.extract_item(
-                        item, choose_destination=True
-                    )
-                )
-
-            if path.is_file() and path.suffix.lower() != ".big":
-                self.add_conversion_menu(
-                    menu, item, path.suffix.lower()
-                )
 
         if not menu.isEmpty():
             menu.exec(
-                self.file_browser.viewport().mapToGlobal(position)
+                browser.file_browser.viewport().mapToGlobal(position)
             )
+
+    def confirm_context_delete(self, item):
+        if self.current_archive is None:
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Confirm Deletion",
+            f"Delete '{item.text()}' from the archive?",
+            QMessageBox.StandardButton.Yes |
+            QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+
+        if answer == QMessageBox.StandardButton.Yes:
+            self.delete_item(item)
 
 
     def closeEvent(self, event):
