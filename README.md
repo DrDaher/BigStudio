@@ -421,3 +421,28 @@ distributed with this project.
   <br>
   Copyright © 2026
 </p>
+
+## Third-Party Libraries and Legal Disclaimer
+
+BigStudio is an independently developed, open-source application
+distributed under the MIT License.
+
+All third-party libraries, frameworks, dependencies and associated
+components remain the intellectual property of their respective
+copyright holders and contributors and are governed by their
+respective licensing terms.
+
+BigStudio does not claim ownership of any third-party technology,
+proprietary game assets, trademarks or file formats.
+
+BigStudio is not affiliated with, endorsed by or sponsored by
+Electronic Arts, Westwood Studios or any other third-party
+organization referenced in this project.
+
+The application is provided "as is", without warranty of any kind,
+express or implied. Users are responsible for ensuring that their
+use of the application complies with applicable laws and licensing
+agreements.
+
+Applicable third-party license notices are included with the
+distributed application.
