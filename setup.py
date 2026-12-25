@@ -25,8 +25,8 @@ OPTIONS = {
         "CFBundleName": "BigStudio",
         "CFBundleDisplayName": "BigStudio",
         "CFBundleIdentifier": "com.drdaher.bigstudio",
-        "CFBundleShortVersionString": "0.2.1",
-        "CFBundleVersion": "0.2.1",
+        "CFBundleShortVersionString": "0.2.2",
+        "CFBundleVersion": "0.2.2",
         "NSHighResolutionCapable": True,
         "CFBundleDocumentTypes": [
             {
@@ -41,7 +41,7 @@ OPTIONS = {
 }
 setup(
     name="BigStudio",
-    version="0.2.1",
+    version="0.2.2",
     app=APP,
     data_files=DATA_FILES,
     options={"py2app": OPTIONS},

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  macOS | Apple Silicon | Version 0.2.1 Beta
+  macOS | Apple Silicon | Version 0.2.2 Beta
 </p>
 
 ---
@@ -55,7 +55,7 @@ application.
 - Add, replace, rename and delete archive contents.
 - Extract individual files, folders or entire archives.
 - Preserve directory structures during extraction.
-- Persistent extraction directory.
+- Extraction to Desktop by default, with custom destination support.
 - Overwrite protection and unsaved changes detection.
 
 ### File Browsing
@@ -286,9 +286,55 @@ python3 optimize_bundle.py
 The generated standalone application will be available in the `dist`
 directory.
 
+## What's New in v0.2.2 Beta
+
+### File Management
+
+- Dual-panel filesystem browsing and management.
+- Native copy, cut, paste, duplicate, rename and Move to Trash commands.
+- Filesystem undo and redo for supported operations.
+- Drag-and-drop between panels and integration with macOS Finder.
+- Automatic filesystem refresh and destination highlighting.
+- Independent, persistent startup locations for both panels.
+- Universal extraction to Desktop or a custom destination.
+- Image conversion directly from either file panel.
+
+### Interface and Text Editor
+
+- Refined toolbar, context menus, dialogs and panel appearance.
+- Improved splitter controls with double-click layout reset.
+- Adaptive text wrapping and improved search navigation.
+- Configurable monospaced editor font, font size and INI syntax colours.
+- Persistent application and editor preferences.
+
+### W3D Visualization
+
+- Shader-aware rendering with source and destination blend factors.
+- Improved additive effects, including engine exhausts and muzzle flashes.
+- Alpha blending, alpha testing and shader-controlled depth writing.
+- Separate opaque and transparent mesh rendering.
+- Existing rigid and skinned animation playback and resource assignment.
+
+### Archive Integrity and Testing
+
+- Preservation of BIGF and BIG4 signatures during Save and Save As.
+- Improved archive verification and empty-archive error handling.
+- Automated regression suite containing 56 tests.
+- Real BIGF archive regression covering 1,397 archive entries.
+
+### Current Technical Limitations
+
+- BIG4 format preservation has been verified using synthetic archives;
+  compatibility with genuine BIG4 game archives requires further testing.
+- W3D rendering currently uses a single effective shader per mesh.
+- Multi-pass materials and per-triangle shader rendering are not supported.
+- Transparent meshes are sorted at mesh level.
+- Alpha-test thresholds and certain legacy shader effects are approximated.
+- Filesystem undo and redo do not apply to internal BIG archive modifications.
+
 ## Development Status
 
-Version 0.2.1 — Beta
+Version 0.2.2 — Beta
 
 BigStudio is under active development.
 
