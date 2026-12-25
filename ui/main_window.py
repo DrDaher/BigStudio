@@ -910,6 +910,11 @@ class MainWindow(QMainWindow):
         self.update_file_selection_modes()
         self.update_edit_menu()
 
+        from ui.filesystem_monitor import FilesystemMonitor
+
+        self._filesystem_monitor = FilesystemMonitor(self)
+        self._filesystem_monitor.sync()
+
 
     def skip_single_folders(self):
         while True:
@@ -1033,6 +1038,15 @@ class MainWindow(QMainWindow):
         )   
         self.file_browser.setFocus()
         self.update_toolbar()
+
+        monitor = getattr(
+            self,
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
 
     def create_toolbar(self):
         self.toolbar = QToolBar("Main Toolbar", self)
@@ -1549,7 +1563,20 @@ class MainWindow(QMainWindow):
         finally:
             for panel in (self, self.secondary_browser):
                 if panel.current_archive is None:
-                    panel.load_directory()
+                    self._filesystem_monitor.refresh_panel(panel)
+
+            highlighted = []
+
+            for record in locals().get("completed", []):
+                if redo:
+                    highlighted.append(record["target"])
+
+                elif record["kind"] == "move":
+                    highlighted.append(record["source"])
+
+            self._filesystem_monitor.highlight_destinations(
+                highlighted
+            )
 
             browser.file_browser.setFocus()
             self.update_edit_menu()
@@ -1717,7 +1744,7 @@ class MainWindow(QMainWindow):
 
         for panel in (self, self.secondary_browser):
             if panel.current_archive is None:
-                panel.load_directory()
+                self._filesystem_monitor.refresh_panel(panel)
 
         self.set_active_file_panel(browser)
         browser.file_browser.setFocus()
@@ -1844,7 +1871,20 @@ class MainWindow(QMainWindow):
 
         for panel in (self, self.secondary_browser):
             if panel.current_archive is None:
-                panel.load_directory()
+                self._filesystem_monitor.refresh_panel(panel)
+
+        highlighted = set(
+            state.get("destinations", ())
+        )
+
+        highlighted.update(
+            record["target"]
+            for record in records
+        )
+
+        self._filesystem_monitor.highlight_destinations(
+            highlighted
+        )
 
         browser.file_browser.setFocus()
 
@@ -2080,7 +2120,20 @@ class MainWindow(QMainWindow):
 
         for panel in (self, self.secondary_browser):
             if panel.current_archive is None:
-                panel.load_directory()
+                self._filesystem_monitor.refresh_panel(panel)
+
+        highlighted = set(
+            state.get("destinations", ())
+        )
+
+        highlighted.update(
+            record["target"]
+            for record in records
+        )
+
+        self._filesystem_monitor.highlight_destinations(
+            highlighted
+        )
 
         browser.file_browser.setFocus()
 
@@ -2200,7 +2253,7 @@ class MainWindow(QMainWindow):
 
         for panel in (self, self.secondary_browser):
             if panel.current_archive is None:
-                panel.load_directory()
+                self._filesystem_monitor.refresh_panel(panel)
 
         browser.file_browser.setFocus()
 
@@ -2444,6 +2497,15 @@ class MainWindow(QMainWindow):
             self.update_toolbar()
         except OSError as error:
             self.statusBar().showMessage(str(error))
+
+        monitor = getattr(
+            self,
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
 
 
     def stop_text_editing(self):
@@ -3304,6 +3366,10 @@ class MainWindow(QMainWindow):
                 mipmaps=mipmaps
             )
 
+            self._filesystem_monitor.highlight_destinations(
+                [output_path]
+            )
+
             self.statusBar().showMessage(
                 f"Image converted: {output_path}", 5000
             )
@@ -3439,7 +3505,14 @@ class MainWindow(QMainWindow):
                         f"Destination is not a folder: {dst}"
                     )
 
+                created = not dst.exists()
+
                 dst.mkdir(parents=True, exist_ok=True)
+
+                if created:
+                    state.setdefault(
+                        "destinations", set()
+                    ).add(dst)
 
                 for child in src.iterdir():
                     copy_entry(child, dst / child.name)
@@ -3458,6 +3531,10 @@ class MainWindow(QMainWindow):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
                 state["copied"] += 1
+
+                state.setdefault(
+                    "destinations", set()
+                ).add(dst)
 
         copy_entry(source_path, target)
 
@@ -3558,6 +3635,10 @@ class MainWindow(QMainWindow):
                 output_path.write_bytes(data)
                 state["copied"] += 1
 
+                state.setdefault(
+                    "destinations", set()
+                ).add(output_path)
+
             self.report_extraction(state)
 
         except Exception as error:
@@ -3569,6 +3650,10 @@ class MainWindow(QMainWindow):
 
     def report_extraction(self, state):
         count = state["copied"]
+
+        self._filesystem_monitor.highlight_destinations(
+            state.get("destinations", ())
+        )
 
         if state["cancelled"]:
             message = f"Extraction cancelled — {count} file(s) copied"

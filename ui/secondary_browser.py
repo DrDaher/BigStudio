@@ -28,18 +28,25 @@ class SecondaryFileList(QListWidget):
 
         class DropHighlightDelegate(QStyledItemDelegate):
             def paint(delegate, painter, option, index):
-                from PySide6.QtWidgets import QStyleOptionViewItem
-                from PySide6.QtGui import QPalette
+                from PySide6.QtWidgets import (
+                    QStyleOptionViewItem,
+                    QStyle
+                )
+
+                from PySide6.QtGui import (
+                    QPalette,
+                    QColor
+                )
 
                 view = delegate.parent()
                 modified = QStyleOptionViewItem(option)
 
-                if (
+                drop_highlight = (
                     view._drop_folder_index is not None
                     and view._drop_folder_index == index
-                ):
-                    from PySide6.QtWidgets import QStyle
+                )
 
+                if drop_highlight:
                     modified.state |= (
                         QStyle.StateFlag.State_Selected
                         | QStyle.StateFlag.State_Active
@@ -50,6 +57,47 @@ class SecondaryFileList(QListWidget):
                     )
 
                 super().paint(painter, modified, index)
+
+                if drop_highlight:
+                    return
+
+                monitor = getattr(
+                    view.window(),
+                    "_filesystem_monitor",
+                    None
+                )
+
+                if monitor is None:
+                    return
+
+                value = index.data(
+                    Qt.ItemDataRole.UserRole
+                )
+
+                if not monitor.is_highlighted(value):
+                    return
+
+                painter.save()
+
+                color = QColor(217, 155, 80, 85)
+
+                painter.fillRect(
+                    option.rect,
+                    color
+                )
+
+                marker = option.rect.adjusted(
+                    0, 1, 0, -1
+                )
+
+                marker.setWidth(3)
+
+                painter.fillRect(
+                    marker,
+                    QColor(217, 155, 80)
+                )
+
+                painter.restore()
 
         self.setItemDelegate(
             DropHighlightDelegate(self)
@@ -349,6 +397,15 @@ class SecondaryBrowser(QWidget):
         except OSError as error:
             self.breadcrumb.setText(escape(str(error)))
 
+        monitor = getattr(
+            self.window(),
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
+
     def load_archive_directory(self):
         self.search_field.clear()
         self.file_browser.clear()
@@ -381,6 +438,15 @@ class SecondaryBrowser(QWidget):
             item.setIcon(file_icon(name))
             self.file_browser.addItem(item)
         self.update_breadcrumb()
+
+        monitor = getattr(
+            self.window(),
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
 
     def open_item(self, item):
         if item is None:
