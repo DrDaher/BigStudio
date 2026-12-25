@@ -691,19 +691,83 @@ class MainWindow(QMainWindow):
             QKeySequence("Ctrl+W")
         )
         self.edit_menu = menu.addMenu("Edit")
-        self.menu_undo_action = self.edit_menu.addAction("Undo", self.preview.undo)
-        self.menu_redo_action = self.edit_menu.addAction("Redo", self.preview.redo)
-        self.edit_menu.addSeparator()
-        self.menu_cut_action = self.edit_menu.addAction("Cut", self.preview.cut)
-        self.menu_copy_action = self.edit_menu.addAction("Copy", self.preview.copy)
-        self.menu_paste_action = self.edit_menu.addAction("Paste", self.preview.paste)
-        self.edit_menu.aboutToShow.connect(self.update_edit_menu)
+
+        self.menu_undo_action = self.edit_menu.addAction("Undo")
+        self.menu_redo_action = self.edit_menu.addAction("Redo")
 
         self.edit_menu.addSeparator()
-        self.menu_find_action = self.edit_menu.addAction("Find...", self.show_find_bar)
-        self.menu_replace_action = self.edit_menu.addAction("Replace...", self.show_replace_bar)
+
+        self.menu_cut_action = self.edit_menu.addAction("Cut")
+        self.menu_copy_action = self.edit_menu.addAction("Copy")
+        self.menu_paste_action = self.edit_menu.addAction("Paste")
+
         self.edit_menu.addSeparator()
-        self.menu_delete_action = self.edit_menu.addAction("Delete Archive Item", self.delete_selected_item)
+
+        self.menu_select_all_action = self.edit_menu.addAction("Select All")
+
+        edit_commands = (
+            (self.menu_undo_action, "undo", QKeySequence.StandardKey.Undo),
+            (self.menu_redo_action, "redo", QKeySequence.StandardKey.Redo),
+            (self.menu_cut_action, "cut", QKeySequence.StandardKey.Cut),
+            (self.menu_copy_action, "copy", QKeySequence.StandardKey.Copy),
+            (self.menu_paste_action, "paste", QKeySequence.StandardKey.Paste),
+            (self.menu_select_all_action, "selectAll", QKeySequence.StandardKey.SelectAll),
+        )
+
+        for action, command, shortcut in edit_commands:
+            action.setShortcuts(shortcut)
+            action.triggered.connect(
+                lambda checked=False, cmd=command:
+                    self.dispatch_edit_command(cmd)
+            )
+
+        self.edit_menu.addSeparator()
+
+        self.menu_find_action = self.edit_menu.addAction(
+            "Find...", self.show_find_bar
+        )
+        self.menu_find_action.setShortcuts(
+            QKeySequence.StandardKey.Find
+        )
+
+        self.menu_find_next_action = self.edit_menu.addAction(
+            "Find Next", self.find_next
+        )
+        self.menu_find_next_action.setShortcuts(
+            QKeySequence.StandardKey.FindNext
+        )
+
+        self.menu_find_previous_action = self.edit_menu.addAction(
+            "Find Previous", self.find_previous
+        )
+        self.menu_find_previous_action.setShortcuts(
+            QKeySequence.StandardKey.FindPrevious
+        )
+
+        self.menu_replace_action = self.edit_menu.addAction(
+            "Replace...", self.show_replace_bar
+        )
+        self.menu_replace_action.setShortcut(
+            QKeySequence("Ctrl+Alt+F")
+        )
+
+        self.edit_menu.addSeparator()
+
+        self.menu_trash_action = self.edit_menu.addAction(
+            "Move to Trash",
+            self.trash_selected_files
+        )
+
+        self.menu_trash_action.setShortcut(
+            QKeySequence("Ctrl+Backspace")
+        )
+
+        self.menu_delete_action = self.edit_menu.addAction(
+            "Delete Archive Item", self.delete_selected_item
+        )
+
+        self.edit_menu.aboutToShow.connect(self.update_edit_menu)
+
         self.view_menu = menu.addMenu("View")
         self.view_menu.addAction("Parent Directory", self.go_up)
         self.view_menu.addAction("Home Directory", self.go_home)
@@ -763,22 +827,6 @@ class MainWindow(QMainWindow):
         self.keypad_enter_shortcut.activated.connect(self.open_selected_item)
 
         # Find and Replace shortcuts
-        self.find_shortcut = QShortcut(
-            QKeySequence.StandardKey.Find, self
-        )
-        self.find_shortcut.activated.connect(self.show_find_bar)
-        self.find_next_shortcut = QShortcut(
-            QKeySequence.StandardKey.FindNext, self
-        )
-        self.find_next_shortcut.activated.connect(self.find_next)
-        self.find_previous_shortcut = QShortcut(
-            QKeySequence.StandardKey.FindPrevious, self
-        )
-        self.find_previous_shortcut.activated.connect(self.find_previous)
-        self.replace_shortcut = QShortcut(
-            QKeySequence("Ctrl+Alt+F"), self
-        )
-        self.replace_shortcut.activated.connect(self.show_replace_bar)
         self.find_escape_shortcut = QShortcut(
             QKeySequence("Escape"), self.text_panel
         )
@@ -793,13 +841,72 @@ class MainWindow(QMainWindow):
         self.delete_shortcut.setContext(
             Qt.ShortcutContext.WidgetShortcut
         )
-        self.delete_shortcut.activated.connect(self.delete_selected_item)
+        self.delete_shortcut.activated.connect(
+            self.handle_file_delete
+        )
+
+        self.secondary_delete_shortcut = QShortcut(
+            QKeySequence("Delete"),
+            self.secondary_browser.file_browser
+        )
+
+        self.secondary_delete_shortcut.setContext(
+            Qt.ShortcutContext.WidgetShortcut
+        )
+
+        self.secondary_delete_shortcut.activated.connect(
+            self.handle_file_delete
+        )
         self.restoreGeometry(
             self.settings.value("window_geometry", b"")
         )
         self.splitter.restoreState(
             self.settings.value("splitter_state", b"")
         )
+
+
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.instance().focusChanged.connect(
+            lambda *_: self.update_edit_menu()
+        )
+
+        QApplication.clipboard().dataChanged.connect(
+            self.update_edit_menu
+        )
+
+        self.preview_stack.currentChanged.connect(
+            lambda *_: self.update_edit_menu()
+        )
+
+        self.preview.selectionChanged.connect(
+            self.update_edit_menu
+        )
+
+        self.preview.textChanged.connect(
+            self.update_edit_menu
+        )
+
+        self.preview.undoAvailable.connect(
+            lambda *_: self.update_edit_menu()
+        )
+
+        self.preview.redoAvailable.connect(
+            lambda *_: self.update_edit_menu()
+        )
+
+        self.update_edit_menu()
+
+
+        from PySide6.QtWidgets import QAbstractItemView
+
+        for browser in (self, self.secondary_browser):
+            browser.file_browser.itemSelectionChanged.connect(
+                self.update_edit_menu
+            )
+
+        self.update_file_selection_modes()
+        self.update_edit_menu()
 
 
     def skip_single_folders(self):
@@ -999,16 +1106,563 @@ class MainWindow(QMainWindow):
         self.add_folder_action.triggered.connect(self.add_folder)
         self.toolbar.addAction(self.add_folder_action)
 
+    def get_edit_target(self):
+        from PySide6.QtWidgets import (
+            QApplication,
+            QLineEdit,
+            QPlainTextEdit,
+            QTextEdit
+        )
+
+        widget = QApplication.focusWidget()
+
+        if isinstance(widget, (QLineEdit, QPlainTextEdit, QTextEdit)):
+            return widget
+
+        return None
+
+    def update_file_selection_modes(self):
+        from PySide6.QtWidgets import QAbstractItemView
+
+        if not hasattr(self, "secondary_browser"):
+            return
+
+        for browser in (self, self.secondary_browser):
+            mode = (
+                QAbstractItemView.SelectionMode.ExtendedSelection
+                if browser.current_archive is None
+                else QAbstractItemView.SelectionMode.SingleSelection
+            )
+
+            if browser.file_browser.selectionMode() != mode:
+                browser.file_browser.setSelectionMode(mode)
+
+    def get_filesystem_panel(self):
+        from PySide6.QtWidgets import QApplication
+
+        widget = QApplication.focusWidget()
+
+        for browser in (self, self.secondary_browser):
+            view = browser.file_browser
+
+            if widget is view or (
+                widget is not None
+                and view.isAncestorOf(widget)
+            ):
+                if browser.current_archive is None:
+                    return browser
+
+        return None
+
+    def selected_local_paths(self, browser):
+        if browser.current_archive is not None:
+            return []
+
+        paths = []
+
+        for item in browser.file_browser.selectedItems():
+            if item.isHidden():
+                continue
+
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if isinstance(value, str):
+                path = Path(value)
+
+                if path.exists() and not path.is_symlink():
+                    paths.append(path)
+
+        return paths
+
+    def clipboard_local_paths(self):
+        from PySide6.QtWidgets import QApplication
+
+        mime = QApplication.clipboard().mimeData()
+
+        if mime is None or not mime.hasUrls():
+            return []
+
+        paths = []
+
+        for url in mime.urls():
+            if url.isLocalFile():
+                path = Path(url.toLocalFile())
+
+                if path.exists() and not path.is_symlink():
+                    paths.append(path)
+
+        return paths
+
+    def copy_files_to_clipboard(self, browser, cut=False):
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtWidgets import QApplication
+
+        paths = self.selected_local_paths(browser)
+
+        if not paths:
+            return
+
+        mime = QMimeData()
+
+        mime.setUrls([
+            QUrl.fromLocalFile(str(path))
+            for path in paths
+        ])
+
+        if cut:
+            mime.setData(
+                "application/x-bigstudio-cut",
+                b"1"
+            )
+
+        QApplication.clipboard().setMimeData(mime)
+
+        operation = "Cut" if cut else "Copied"
+
+        self.statusBar().showMessage(
+            f"{operation}: {len(paths)} item(s)", 3000
+        )
+
+        self.update_edit_menu()
+
+    def duplicate_local_path(self, source_path):
+        parent = source_path.parent
+
+        if source_path.is_dir():
+            stem = source_path.name
+            suffix = ""
+        else:
+            stem = source_path.stem
+            suffix = source_path.suffix
+
+        candidate = parent / f"{stem} copy{suffix}"
+        number = 2
+
+        while candidate.exists() or candidate.is_symlink():
+            candidate = parent / f"{stem} copy {number}{suffix}"
+            number += 1
+
+        return candidate
+
+    def paste_files_from_clipboard(self, browser):
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtWidgets import QApplication
+
+        if browser.current_archive is not None:
+            return
+
+        clipboard = QApplication.clipboard()
+        mime = clipboard.mimeData()
+
+        if mime is None:
+            return
+
+        cut = mime.hasFormat(
+            "application/x-bigstudio-cut"
+        )
+
+        paths = self.clipboard_local_paths()
+
+        if not paths:
+            return
+
+        destination = Path(browser.current_path).resolve()
+
+        if not destination.is_dir():
+            return
+
+        if not self.stop_text_editing():
+            return
+
+        state = {
+            "cancelled": False,
+            "skip_all": False,
+            "overwrite_all": False,
+            "skipped_links": 0,
+            "copied": 0
+        }
+
+        remaining = list(paths)
+        completed = 0
+        errors = []
+
+        for source_path in paths:
+            if state["cancelled"]:
+                break
+
+            try:
+                source_path = source_path.resolve()
+                target = destination / source_path.name
+
+                if target.resolve() == source_path:
+                    if cut:
+                        continue
+
+                    target = self.duplicate_local_path(
+                        source_path
+                    )
+
+                    if source_path.is_dir():
+                        shutil.copytree(
+                            source_path,
+                            target,
+                            symlinks=True
+                        )
+                    else:
+                        shutil.copy2(
+                            source_path,
+                            target
+                        )
+
+                    completed += 1
+                    continue
+
+                if source_path.is_dir():
+                    if target.resolve().is_relative_to(source_path):
+                        raise ValueError(
+                            "Cannot transfer a folder into itself."
+                        )
+
+                if target.is_symlink():
+                    raise ValueError(
+                        "Cannot overwrite a symbolic link."
+                    )
+
+                if cut:
+                    if target.exists():
+                        raise ValueError(
+                            "Destination already exists. Move skipped."
+                        )
+
+                    shutil.move(
+                        str(source_path),
+                        str(target)
+                    )
+
+                    remaining = [
+                        p for p in remaining
+                        if p.resolve() != source_path
+                    ]
+
+                    completed += 1
+
+                else:
+                    before = state["copied"]
+
+                    self.copy_local_item(
+                        source_path,
+                        destination,
+                        state
+                    )
+
+                    if state["copied"] > before:
+                        completed += 1
+
+            except Exception as error:
+                errors.append(
+                    f"{source_path.name}: {error}"
+                )
+
+        if cut:
+            if remaining:
+                new_mime = QMimeData()
+
+                new_mime.setUrls([
+                    QUrl.fromLocalFile(str(path))
+                    for path in remaining
+                    if path.exists()
+                ])
+
+                new_mime.setData(
+                    "application/x-bigstudio-cut",
+                    b"1"
+                )
+
+                clipboard.setMimeData(new_mime)
+            else:
+                clipboard.clear()
+
+        for panel in (self, self.secondary_browser):
+            if panel.current_archive is None:
+                panel.load_directory()
+
+        browser.file_browser.setFocus()
+
+        self.statusBar().showMessage(
+            f"Transferred {completed} item(s)", 5000
+        )
+
+        if errors:
+            QMessageBox.warning(
+                self,
+                "File Transfer",
+                "\n".join(errors)
+            )
+
+        self.update_edit_menu()
+
+    def trash_selected_files(self, browser=None):
+        from PySide6.QtCore import QFile
+
+        if browser is None:
+            browser = self.get_filesystem_panel()
+
+        if browser is None:
+            return
+
+        if browser.current_archive is not None:
+            return
+
+        paths = self.selected_local_paths(browser)
+
+        if not paths:
+            return
+
+        if not self.stop_text_editing():
+            return
+
+        open_archives = []
+
+        for panel in (self, self.secondary_browser):
+            archive = panel.current_archive
+
+            if archive is not None:
+                archive_path = getattr(
+                    archive, "path", None
+                )
+
+                if archive_path is None:
+                    QMessageBox.warning(
+                        self,
+                        "Move to Trash",
+                        "Close open BIG archives before deleting files."
+                    )
+                    return
+
+                open_archives.append(
+                    Path(archive_path).resolve()
+                )
+
+        for selected in paths:
+            resolved = selected.resolve()
+
+            for archive_path in open_archives:
+                if (
+                    resolved == archive_path
+                    or (
+                        resolved.is_dir()
+                        and archive_path.is_relative_to(resolved)
+                    )
+                ):
+                    QMessageBox.warning(
+                        self,
+                        "Move to Trash",
+                        "The selection contains an open BIG archive. "
+                        "Close the archive first."
+                    )
+                    return
+
+        if len(paths) == 1:
+            message = (
+                f"Move '{paths[0].name}' to Trash?"
+            )
+        else:
+            message = (
+                f"Move {len(paths)} selected items to Trash?"
+            )
+
+        answer = QMessageBox.question(
+            self,
+            "Move to Trash",
+            message,
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        completed = 0
+        errors = []
+
+        for selected in paths:
+            try:
+                file = QFile(str(selected))
+
+                if file.moveToTrash():
+                    completed += 1
+                else:
+                    errors.append(
+                        f"{selected.name}: {file.errorString()}"
+                    )
+
+            except Exception as error:
+                errors.append(
+                    f"{selected.name}: {error}"
+                )
+
+        for panel in (self, self.secondary_browser):
+            if panel.current_archive is None:
+                panel.load_directory()
+
+        browser.file_browser.setFocus()
+
+        self.statusBar().showMessage(
+            f"Moved {completed} item(s) to Trash",
+            5000
+        )
+
+        if errors:
+            QMessageBox.warning(
+                self,
+                "Move to Trash",
+                "\\n".join(errors)
+            )
+
+        self.update_edit_menu()
+
+    def handle_file_delete(self):
+        browser = self.get_filesystem_panel()
+
+        if browser is not None:
+            self.trash_selected_files(browser)
+            return
+
+        if self.file_browser.hasFocus():
+            if self.current_archive is not None:
+                self.delete_selected_item()
+
+    def dispatch_edit_command(self, command):
+        target = self.get_edit_target()
+
+        if target is not None:
+            if command in {"undo", "redo", "cut", "paste"}:
+                if target.isReadOnly():
+                    return
+
+            handler = getattr(target, command, None)
+
+            if callable(handler):
+                handler()
+
+            self.update_edit_menu()
+            return
+
+        browser = self.get_filesystem_panel()
+
+        if browser is None:
+            return
+
+        if command == "copy":
+            self.copy_files_to_clipboard(browser)
+
+        elif command == "cut":
+            self.copy_files_to_clipboard(browser, cut=True)
+
+        elif command == "paste":
+            self.paste_files_from_clipboard(browser)
+
+        elif command == "selectAll":
+            for index in range(browser.file_browser.count()):
+                item = browser.file_browser.item(index)
+
+                if not item.isHidden():
+                    item.setSelected(True)
+
+        self.update_edit_menu()
+
     def update_edit_menu(self):
-        visible = self.preview_stack.currentWidget() == self.text_panel
-        editable = visible and not self.preview.isReadOnly()
-        selected = visible and self.preview.textCursor().hasSelection()
-        self.menu_undo_action.setEnabled(editable and self.preview.document().isUndoAvailable())
-        self.menu_redo_action.setEnabled(editable and self.preview.document().isRedoAvailable())
-        self.menu_cut_action.setEnabled(editable and selected)
-        self.menu_copy_action.setEnabled(selected)
-        self.menu_paste_action.setEnabled(editable and self.preview.canPaste())
+        from PySide6.QtWidgets import QLineEdit, QApplication
+
+        target = self.get_edit_target()
+
+        visible = (
+            self.preview_stack.currentWidget() == self.text_panel
+        )
+
+        editable = (
+            visible and not self.preview.isReadOnly()
+        )
+
+        can_undo = False
+        can_redo = False
+        can_cut = False
+        can_copy = False
+        can_paste = False
+        can_select_all = False
+
+        if target is not None:
+            writable = not target.isReadOnly()
+
+            if isinstance(target, QLineEdit):
+                selected = target.hasSelectedText()
+
+                can_undo = writable and target.isUndoAvailable()
+                can_redo = writable and target.isRedoAvailable()
+                can_paste = (
+                    writable
+                    and bool(QApplication.clipboard().text())
+                )
+                can_select_all = bool(target.text())
+
+            else:
+                selected = target.textCursor().hasSelection()
+
+                can_undo = (
+                    writable
+                    and target.document().isUndoAvailable()
+                )
+
+                can_redo = (
+                    writable
+                    and target.document().isRedoAvailable()
+                )
+
+                can_paste = writable and target.canPaste()
+                can_select_all = not target.document().isEmpty()
+
+            can_cut = writable and selected
+            can_copy = selected
+
+        browser = self.get_filesystem_panel()
+
+        if target is None and browser is not None:
+            selected = bool(
+                self.selected_local_paths(browser)
+            )
+
+            can_cut = selected
+            can_copy = selected
+
+            can_paste = bool(
+                self.clipboard_local_paths()
+            )
+
+            can_select_all = any(
+                not browser.file_browser.item(index).isHidden()
+                for index in range(browser.file_browser.count())
+            )
+
+        self.menu_undo_action.setEnabled(can_undo)
+        self.menu_redo_action.setEnabled(can_redo)
+        self.menu_cut_action.setEnabled(can_cut)
+        self.menu_copy_action.setEnabled(can_copy)
+        self.menu_paste_action.setEnabled(can_paste)
+        self.menu_select_all_action.setEnabled(can_select_all)
+
+        filesystem_panel = self.get_filesystem_panel()
+
+        self.menu_trash_action.setEnabled(
+            filesystem_panel is not None
+            and bool(
+                self.selected_local_paths(filesystem_panel)
+            )
+        )
+
         self.menu_find_action.setEnabled(visible)
+        self.menu_find_next_action.setEnabled(visible)
+        self.menu_find_previous_action.setEnabled(visible)
         self.menu_replace_action.setEnabled(editable)
 
     def update_toolbar(self):
@@ -1957,6 +2611,7 @@ class MainWindow(QMainWindow):
         return self.active_file_panel or self
 
     def update_extraction_actions(self, *args):
+        self.update_file_selection_modes()
         if not hasattr(self, "extract_action"):
             return
 
@@ -2733,13 +3388,63 @@ class MainWindow(QMainWindow):
             }
         )
 
-        if not preserve_preview:
+        if (
+            not preserve_preview
+            and not (
+                browser.current_archive is None
+                and item.isSelected()
+            )
+        ):
             browser.file_browser.setCurrentItem(item)
 
             if browser.file_browser.currentItem() != item:
                 return
 
         menu = QMenu(self)
+
+        if browser.current_archive is None:
+            if not item.isSelected():
+                browser.file_browser.clearSelection()
+                item.setSelected(True)
+
+            menu.addAction(
+                "Cut",
+                lambda: self.copy_files_to_clipboard(
+                    browser, cut=True
+                )
+            )
+
+            menu.addAction(
+                "Copy",
+                lambda: self.copy_files_to_clipboard(
+                    browser
+                )
+            )
+
+            paste_action = menu.addAction(
+                "Paste",
+                lambda: self.paste_files_from_clipboard(
+                    browser
+                )
+            )
+
+            paste_action.setEnabled(
+                bool(self.clipboard_local_paths())
+            )
+
+            menu.addSeparator()
+
+            trash_action = menu.addAction(
+                "Move to Trash",
+                lambda: self.trash_selected_files(browser)
+            )
+
+            trash_action.setEnabled(
+                bool(self.selected_local_paths(browser))
+            )
+
+            menu.addSeparator()
+
 
         if browser.current_archive is not None:
             can_extract = True
