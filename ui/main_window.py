@@ -1225,6 +1225,333 @@ class MainWindow(QMainWindow):
 
         self.update_edit_menu()
 
+    def filesystem_signature(self, path):
+        import stat
+
+        path = Path(path)
+        entries = []
+
+        def inspect_entry(entry, relative):
+            info = entry.lstat()
+
+            if stat.S_ISLNK(info.st_mode):
+                entries.append((
+                    relative,
+                    "link",
+                    str(entry.readlink()),
+                    info.st_mtime_ns,
+                    info.st_ino,
+                    info.st_dev
+                ))
+
+            elif stat.S_ISDIR(info.st_mode):
+                entries.append((
+                    relative,
+                    "directory",
+                    info.st_mtime_ns,
+                    info.st_ino,
+                    info.st_dev
+                ))
+
+                for child in sorted(
+                    entry.iterdir(),
+                    key=lambda p: p.name
+                ):
+                    inspect_entry(
+                        child,
+                        str(Path(relative) / child.name)
+                    )
+
+            elif stat.S_ISREG(info.st_mode):
+                entries.append((
+                    relative,
+                    "file",
+                    info.st_size,
+                    info.st_mtime_ns,
+                    info.st_ino,
+                    info.st_dev
+                ))
+
+            else:
+                raise ValueError(
+                    f"Unsupported filesystem item: {entry}"
+                )
+
+        inspect_entry(path, ".")
+
+        return tuple(entries)
+
+    def filesystem_history(self):
+        if not hasattr(self, "_filesystem_undo"):
+            self._filesystem_undo = []
+            self._filesystem_redo = []
+
+        return (
+            self._filesystem_undo,
+            self._filesystem_redo
+        )
+
+    def record_filesystem_operation(self, records):
+        undo, redo = self.filesystem_history()
+
+        redo.clear()
+
+        if not records:
+            return
+
+        undo.append(records)
+
+        if len(undo) > 20:
+            del undo[0]
+
+    def clear_filesystem_history(self):
+        undo, redo = self.filesystem_history()
+        undo.clear()
+        redo.clear()
+
+    def history_path_exists(self, path):
+        return path.exists() or path.is_symlink()
+
+    def history_path_protected(self, path):
+        path = Path(path).resolve()
+
+        for panel in (self, self.secondary_browser):
+            archive = panel.current_archive
+
+            if archive is not None:
+                archive_path = getattr(
+                    archive, "path", None
+                )
+
+                if archive_path is None:
+                    return True
+
+                archive_path = Path(
+                    archive_path
+                ).resolve()
+
+                if (
+                    archive_path == path
+                    or archive_path.is_relative_to(path)
+                ):
+                    return True
+
+            else:
+                current = Path(
+                    panel.current_path
+                ).resolve()
+
+                if (
+                    current == path
+                    or current.is_relative_to(path)
+                ):
+                    return True
+
+        return False
+
+    def history_copy_item(self, source, target):
+        if self.history_path_exists(target):
+            raise ValueError(
+                f"Destination already exists: {target}"
+            )
+
+        if source.is_symlink():
+            raise ValueError(
+                "Symbolic link source is not supported."
+            )
+
+        if source.is_dir():
+            shutil.copytree(
+                source,
+                target,
+                symlinks=True
+            )
+        else:
+            with source.open("rb") as src:
+                with target.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+            shutil.copystat(source, target)
+
+    def apply_filesystem_history(self, redo=False):
+        from PySide6.QtCore import QFile
+
+        browser = self.get_filesystem_panel()
+
+        if browser is None:
+            return
+
+        undo_stack, redo_stack = (
+            self.filesystem_history()
+        )
+
+        origin = redo_stack if redo else undo_stack
+        destination = undo_stack if redo else redo_stack
+
+        if not origin:
+            return
+
+        if not self.stop_text_editing():
+            return
+
+        records = origin[-1]
+
+        ordered = (
+            list(records)
+            if redo
+            else list(reversed(records))
+        )
+
+        operation = "Redo" if redo else "Undo"
+
+        try:
+            for record in ordered:
+                src = record["source"]
+                dst = record["target"]
+                kind = record["kind"]
+
+                if redo:
+                    if not self.history_path_exists(src):
+                        raise ValueError(
+                            f"Source no longer exists: {src}"
+                        )
+
+                    if self.history_path_exists(dst):
+                        raise ValueError(
+                            f"Destination already exists: {dst}"
+                        )
+
+                    if not dst.parent.is_dir():
+                        raise ValueError(
+                            f"Destination folder is missing: {dst.parent}"
+                        )
+
+                    if (
+                        self.filesystem_signature(src)
+                        != record["source_signature"]
+                    ):
+                        raise ValueError(
+                            f"Source has changed: {src.name}"
+                        )
+
+                    if (
+                        kind == "move"
+                        and self.history_path_protected(src)
+                    ):
+                        raise ValueError(
+                            f"Item is currently in use: {src.name}"
+                        )
+
+                else:
+                    if not self.history_path_exists(dst):
+                        raise ValueError(
+                            f"Transferred item is missing: {dst}"
+                        )
+
+                    if (
+                        self.filesystem_signature(dst)
+                        != record["target_signature"]
+                    ):
+                        raise ValueError(
+                            f"Transferred item has changed: {dst.name}"
+                        )
+
+                    if self.history_path_protected(dst):
+                        raise ValueError(
+                            f"Item is currently in use: {dst.name}"
+                        )
+
+                    if kind == "move":
+                        if self.history_path_exists(src):
+                            raise ValueError(
+                                f"Original location is occupied: {src}"
+                            )
+
+                        if not src.parent.is_dir():
+                            raise ValueError(
+                                f"Original folder is missing: {src.parent}"
+                            )
+
+            completed = []
+
+            for record in ordered:
+                src = record["source"]
+                dst = record["target"]
+                kind = record["kind"]
+
+                if redo:
+                    if kind == "move":
+                        if self.history_path_exists(dst):
+                            raise ValueError(
+                                f"Destination already exists: {dst}"
+                            )
+
+                        shutil.move(str(src), str(dst))
+
+                    else:
+                        self.history_copy_item(src, dst)
+
+                    record["target_signature"] = (
+                        self.filesystem_signature(dst)
+                    )
+
+                else:
+                    if kind == "move":
+                        if self.history_path_exists(src):
+                            raise ValueError(
+                                f"Original location is occupied: {src}"
+                            )
+
+                        shutil.move(str(dst), str(src))
+
+                        record["source_signature"] = (
+                            self.filesystem_signature(src)
+                        )
+
+                    else:
+                        file = QFile(str(dst))
+
+                        if not file.moveToTrash():
+                            raise RuntimeError(
+                                file.errorString()
+                            )
+
+                completed.append(record)
+
+            origin.pop()
+            destination.append(records)
+
+            self.statusBar().showMessage(
+                f"{operation}: {len(completed)} item(s)",
+                5000
+            )
+
+        except Exception as error:
+            if "completed" in locals():
+                self.clear_filesystem_history()
+
+                message = (
+                    f"{error}\\n\\n"
+                    f"{len(completed)} item(s) completed. "
+                    "Filesystem history has been cleared for safety."
+                )
+            else:
+                message = str(error)
+
+            QMessageBox.warning(
+                self,
+                operation,
+                message
+            )
+
+        finally:
+            for panel in (self, self.secondary_browser):
+                if panel.current_archive is None:
+                    panel.load_directory()
+
+            browser.file_browser.setFocus()
+            self.update_edit_menu()
+
     def duplicate_local_path(self, source_path):
         parent = source_path.parent
 
@@ -1285,6 +1612,8 @@ class MainWindow(QMainWindow):
         remaining = list(paths)
         completed = 0
         errors = []
+        records = []
+        history_safe = True
 
         for source_path in paths:
             if state["cancelled"]:
@@ -1302,17 +1631,23 @@ class MainWindow(QMainWindow):
                         source_path
                     )
 
-                    if source_path.is_dir():
-                        shutil.copytree(
-                            source_path,
-                            target,
-                            symlinks=True
-                        )
-                    else:
-                        shutil.copy2(
-                            source_path,
-                            target
-                        )
+                    source_signature = (
+                        self.filesystem_signature(source_path)
+                    )
+
+                    self.history_copy_item(
+                        source_path,
+                        target
+                    )
+
+                    records.append({
+                        "kind": "copy",
+                        "source": source_path,
+                        "target": target,
+                        "source_signature": source_signature,
+                        "target_signature":
+                            self.filesystem_signature(target)
+                    })
 
                     completed += 1
                     continue
@@ -1334,10 +1669,28 @@ class MainWindow(QMainWindow):
                             "Destination already exists. Move skipped."
                         )
 
+                    if self.history_path_protected(source_path):
+                        raise ValueError(
+                            "Cannot move an item currently in use."
+                        )
+
+                    source_signature = (
+                        self.filesystem_signature(source_path)
+                    )
+
                     shutil.move(
                         str(source_path),
                         str(target)
                     )
+
+                    records.append({
+                        "kind": "move",
+                        "source": source_path,
+                        "target": target,
+                        "source_signature": source_signature,
+                        "target_signature":
+                            self.filesystem_signature(target)
+                    })
 
                     remaining = [
                         p for p in remaining
@@ -1347,21 +1700,52 @@ class MainWindow(QMainWindow):
                     completed += 1
 
                 else:
-                    before = state["copied"]
+                    if self.history_path_exists(target):
+                        history_safe = False
 
-                    self.copy_local_item(
-                        source_path,
-                        destination,
-                        state
-                    )
+                        before = state["copied"]
 
-                    if state["copied"] > before:
+                        self.copy_local_item(
+                            source_path,
+                            destination,
+                            state
+                        )
+
+                        if state["copied"] > before:
+                            completed += 1
+
+                    else:
+                        source_signature = (
+                            self.filesystem_signature(source_path)
+                        )
+
+                        self.history_copy_item(
+                            source_path,
+                            target
+                        )
+
+                        records.append({
+                            "kind": "copy",
+                            "source": source_path,
+                            "target": target,
+                            "source_signature": source_signature,
+                            "target_signature":
+                                self.filesystem_signature(target)
+                        })
+
                         completed += 1
 
             except Exception as error:
+                history_safe = False
                 errors.append(
                     f"{source_path.name}: {error}"
                 )
+
+        if history_safe:
+            if records:
+                self.record_filesystem_operation(records)
+        else:
+            self.clear_filesystem_history()
 
         if cut:
             if remaining:
@@ -1508,6 +1892,9 @@ class MainWindow(QMainWindow):
 
         browser.file_browser.setFocus()
 
+        if completed:
+            self.clear_filesystem_history()
+
         self.statusBar().showMessage(
             f"Moved {completed} item(s) to Trash",
             5000
@@ -1554,7 +1941,13 @@ class MainWindow(QMainWindow):
         if browser is None:
             return
 
-        if command == "copy":
+        if command == "undo":
+            self.apply_filesystem_history()
+
+        elif command == "redo":
+            self.apply_filesystem_history(redo=True)
+
+        elif command == "copy":
             self.copy_files_to_clipboard(browser)
 
         elif command == "cut":
@@ -1628,6 +2021,11 @@ class MainWindow(QMainWindow):
         browser = self.get_filesystem_panel()
 
         if target is None and browser is not None:
+            undo, redo = self.filesystem_history()
+
+            can_undo = bool(undo)
+            can_redo = bool(redo)
+
             selected = bool(
                 self.selected_local_paths(browser)
             )
