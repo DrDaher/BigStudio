@@ -363,7 +363,20 @@ class SecondaryBrowser(QWidget):
         self.search_field.setPlaceholderText("Filter files...")
         self.search_field.setClearButtonEnabled(True)
         self.search_field.textChanged.connect(self.filter_files)
-        layout.addWidget(self.breadcrumb)
+        from ui.favorites import FavoritesBar
+
+        self.favorites_bar = FavoritesBar(
+            self, self.breadcrumb
+        )
+        layout.addWidget(self.favorites_bar)
+
+        self.breadcrumb.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.breadcrumb.customContextMenuRequested.connect(
+            self.favorites_bar.show_path_menu
+        )
         layout.addWidget(self.search_field)
         layout.addWidget(self.file_browser, 1)
         self.file_browser.itemDoubleClicked.connect(self.open_item)
@@ -531,6 +544,9 @@ class SecondaryBrowser(QWidget):
             else:
                 links.append(f'<a href="{key}" style="color:#E6E6E6;text-decoration:none;">{escape(name)}</a>')
         self.breadcrumb.setText(' <span style="color:#999999;">›</span> '.join(links))
+
+        if hasattr(self, "favorites_bar"):
+            self.favorites_bar.update_state()
         
     def navigate_breadcrumb(self, key):
         target = self.breadcrumb_targets.get(key)

@@ -498,7 +498,12 @@ class MainWindow(QMainWindow):
 
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
-        left_layout.addWidget(self.path_label)
+        from ui.favorites import FavoritesBar
+
+        self.favorites_bar = FavoritesBar(
+            self, self.path_label
+        )
+        left_layout.addWidget(self.favorites_bar)
         left_layout.addWidget(self.left_search_field)
         left_layout.addWidget(self.file_browser, 1)
 
@@ -645,6 +650,26 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(left_panel)
         self.splitter.addWidget(self.preview_stack)
         self.secondary_browser = SecondaryBrowser()
+
+        from ui.favorites import FavoritesManager
+
+        self.favorites_manager = FavoritesManager(self)
+        self.favorites_bar.bind(self.favorites_manager)
+        self.secondary_browser.favorites_bar.bind(
+            self.favorites_manager
+        )
+
+        self.current_path = (
+            self.favorites_manager.startup_location(self)
+        )
+
+        self.secondary_browser.current_path = (
+            self.favorites_manager.startup_location(
+                self.secondary_browser
+            )
+        )
+
+        self.secondary_browser.load_directory()
 
         self.active_file_panel = self
 
@@ -936,18 +961,7 @@ class MainWindow(QMainWindow):
             self.archive_directory = prefix + next(iter(directories))
 
     def show_path_menu(self, position):
-        menu = QMenu(self)
-        if self.current_archive is not None:
-            path = str(self.current_archive.path)
-            if self.archive_directory:
-                path += "/" + self.archive_directory
-        else:
-            path = str(self.current_path)
-        menu.addAction(
-            "Copy Path",
-            lambda: QApplication.clipboard().setText(path)
-        )
-        menu.exec(self.path_label.mapToGlobal(position))
+        self.favorites_bar.show_path_menu(position)
 
     def navigate_breadcrumb(self, link):
         target = self.breadcrumb_targets[int(link)]
@@ -993,6 +1007,9 @@ class MainWindow(QMainWindow):
                 )
         separator = f'<span style="color:{SECONDARY_TEXT};"> › </span>'
         self.path_label.setText(separator.join(labels))
+
+        if hasattr(self, "favorites_bar"):
+            self.favorites_bar.update_state()
 
     def load_archive_directory(self):
         self.audio_player.stop()
