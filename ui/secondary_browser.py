@@ -11,7 +11,49 @@ class SecondaryFileList(QListWidget):
     def __init__(self, browser):
         super().__init__()
         self.browser = browser
+        from PySide6.QtWidgets import QAbstractItemView
+
+        self.setDragDropMode(
+            QAbstractItemView.DragDropMode.DragDrop
+        )
         self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+        self.setDropIndicatorShown(False)
+        self.setDefaultDropAction(Qt.DropAction.CopyAction)
+
+        self._drop_folder_index = None
+
+        from PySide6.QtWidgets import QStyledItemDelegate
+
+        class DropHighlightDelegate(QStyledItemDelegate):
+            def paint(delegate, painter, option, index):
+                from PySide6.QtWidgets import QStyleOptionViewItem
+                from PySide6.QtGui import QPalette
+
+                view = delegate.parent()
+                modified = QStyleOptionViewItem(option)
+
+                if (
+                    view._drop_folder_index is not None
+                    and view._drop_folder_index == index
+                ):
+                    from PySide6.QtWidgets import QStyle
+
+                    modified.state |= (
+                        QStyle.StateFlag.State_Selected
+                        | QStyle.StateFlag.State_Active
+                    )
+
+                    modified.palette.setCurrentColorGroup(
+                        QPalette.ColorGroup.Active
+                    )
+
+                super().paint(painter, modified, index)
+
+        self.setItemDelegate(
+            DropHighlightDelegate(self)
+        )
 
     def startDrag(self, supported_actions):
         item = self.currentItem()
@@ -40,13 +82,30 @@ class SecondaryFileList(QListWidget):
                 )
 
             else:
-                path = Path(value)
+                paths = []
 
-                if not path.is_file() or path.suffix.lower() != ".w3d":
+                for selected in self.selectedItems():
+                    if selected.isHidden():
+                        continue
+
+                    selected_value = selected.data(
+                        Qt.ItemDataRole.UserRole
+                    )
+
+                    if not isinstance(selected_value, str):
+                        continue
+
+                    path = Path(selected_value)
+
+                    if path.exists() and not path.is_symlink():
+                        paths.append(path)
+
+                if not paths:
                     return
 
                 mime_data.setUrls([
                     QUrl.fromLocalFile(str(path))
+                    for path in paths
                 ])
 
             drag = QDrag(self)
@@ -57,9 +116,158 @@ class SecondaryFileList(QListWidget):
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(
                 self,
-                "W3D Drag",
+                "File Drag",
                 str(error)
             )
+
+
+    def filesystem_drop_paths(self, event):
+        if self.browser.current_archive is not None:
+            return []
+
+        mime = event.mimeData()
+
+        if not mime.hasUrls():
+            return []
+
+        paths = []
+
+        for url in mime.urls():
+            if not url.isLocalFile():
+                continue
+
+            path = Path(url.toLocalFile())
+
+            if path.exists() and not path.is_symlink():
+                paths.append(path)
+
+        return paths
+
+    def clear_drop_highlight(self):
+        if self._drop_folder_index is not None:
+            self._drop_folder_index = None
+            self.viewport().update()
+
+    def highlight_drop_folder(self, event):
+        from PySide6.QtCore import QPersistentModelIndex
+
+        paths = self.filesystem_drop_paths(event)
+
+        if not paths:
+            self.clear_drop_highlight()
+            return False
+
+        item = self.itemAt(
+            event.position().toPoint()
+        )
+
+        destination = Path(
+            self.browser.current_path
+        ).resolve()
+
+        index = None
+
+        if item is not None:
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if isinstance(value, str):
+                candidate = Path(value)
+
+                if (
+                    candidate.is_dir()
+                    and not candidate.is_symlink()
+                ):
+                    destination = candidate.resolve()
+
+                    index = QPersistentModelIndex(
+                        self.indexFromItem(item)
+                    )
+
+        for path in paths:
+            source = path.resolve()
+
+            if source.is_dir() and (
+                destination == source
+                or destination.is_relative_to(source)
+            ):
+                self.clear_drop_highlight()
+                return False
+
+        if self._drop_folder_index != index:
+            self._drop_folder_index = index
+            self.viewport().update()
+
+        return True
+
+    def dragEnterEvent(self, event):
+        if self.highlight_drop_folder(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if self.highlight_drop_folder(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self.clear_drop_highlight()
+        event.accept()
+
+    def dropEvent(self, event):
+        valid = self.highlight_drop_folder(event)
+        self.clear_drop_highlight()
+
+        if not valid:
+            event.ignore()
+            return
+
+        paths = self.filesystem_drop_paths(event)
+
+        if not paths:
+            event.ignore()
+            return
+
+        destination = Path(
+            self.browser.current_path
+        ).resolve()
+
+        item = self.itemAt(
+            event.position().toPoint()
+        )
+
+        if item is not None:
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if isinstance(value, str):
+                candidate = Path(value)
+
+                if (
+                    candidate.is_dir()
+                    and not candidate.is_symlink()
+                ):
+                    destination = candidate.resolve()
+
+        window = self.window()
+
+        handler = getattr(
+            window,
+            "handle_filesystem_drop",
+            None
+        )
+
+        if not callable(handler):
+            event.ignore()
+            return
+
+        if handler(self.browser, paths, destination):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
 
 
 class SecondaryBrowser(QWidget):

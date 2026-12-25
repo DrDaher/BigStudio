@@ -473,7 +473,9 @@ class MainWindow(QMainWindow):
         self.path_label.linkActivated.connect(self.navigate_breadcrumb)
         self.path_label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.path_label.customContextMenuRequested.connect(self.show_path_menu)
-        self.file_browser = QListWidget()
+        from ui.secondary_browser import SecondaryFileList
+
+        self.file_browser = SecondaryFileList(self)
         self.file_browser.setIconSize(QSize(16, 16))
         self.file_browser.setSpacing(0)
         self.file_browser.setContextMenuPolicy(
@@ -1551,6 +1553,135 @@ class MainWindow(QMainWindow):
 
             browser.file_browser.setFocus()
             self.update_edit_menu()
+
+    def handle_filesystem_drop(
+        self, browser, paths, destination
+    ):
+        if browser.current_archive is not None:
+            return False
+
+        destination = Path(destination).resolve()
+
+        if not destination.is_dir():
+            return False
+
+        if not self.stop_text_editing():
+            return False
+
+        self.set_active_file_panel(browser)
+
+        records = []
+        errors = []
+        completed = 0
+        history_safe = True
+
+        state = {
+            "cancelled": False,
+            "skip_all": False,
+            "overwrite_all": False,
+            "skipped_links": 0,
+            "copied": 0
+        }
+
+        for path in paths:
+            if state["cancelled"]:
+                break
+
+            try:
+                path = Path(path)
+
+                if not path.exists() or path.is_symlink():
+                    continue
+
+                source = path.resolve()
+                target = destination / source.name
+
+                if target.resolve() == source:
+                    continue
+
+                if (
+                    source.is_dir()
+                    and target.resolve().is_relative_to(source)
+                ):
+                    raise ValueError(
+                        "Cannot copy a folder into itself."
+                    )
+
+                if target.is_symlink():
+                    raise ValueError(
+                        "Cannot overwrite a symbolic link."
+                    )
+
+                if self.history_path_exists(target):
+                    if self.history_path_protected(target):
+                        raise ValueError(
+                            "Destination item is currently in use."
+                        )
+
+                    history_safe = False
+                    before = state["copied"]
+
+                    self.copy_local_item(
+                        source,
+                        destination,
+                        state
+                    )
+
+                    if state["copied"] > before:
+                        completed += 1
+
+                else:
+                    source_signature = (
+                        self.filesystem_signature(source)
+                    )
+
+                    self.history_copy_item(source, target)
+
+                    records.append({
+                        "kind": "copy",
+                        "source": source,
+                        "target": target,
+                        "source_signature": source_signature,
+                        "target_signature":
+                            self.filesystem_signature(target)
+                    })
+
+                    completed += 1
+
+            except Exception as error:
+                history_safe = False
+
+                errors.append(
+                    f"{path.name}: {error}"
+                )
+
+        if history_safe:
+            if records:
+                self.record_filesystem_operation(records)
+        else:
+            self.clear_filesystem_history()
+
+        for panel in (self, self.secondary_browser):
+            if panel.current_archive is None:
+                panel.load_directory()
+
+        browser.file_browser.setFocus()
+
+        self.statusBar().showMessage(
+            f"Copied {completed} item(s) by drag and drop",
+            5000
+        )
+
+        if errors:
+            QMessageBox.warning(
+                self,
+                "File Drop",
+                "\\n".join(errors)
+            )
+
+        self.update_edit_menu()
+
+        return completed > 0
 
     def duplicate_local_path(self, source_path):
         parent = source_path.parent
