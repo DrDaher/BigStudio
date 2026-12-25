@@ -115,49 +115,261 @@ class W3DViewer(QOpenGLWidget):
             self.hidden_objects.add(index)
         self.update()
         
-    def paintGL(self):
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        if self.model is None:
-            return
-        aspect = max(self.width(), 1) / max(self.height(), 1)
-        extent = self.radius * 1.2 / self.zoom
-        horizontal = extent * max(aspect, 1.0)
-        vertical = extent * max(1.0 / aspect, 1.0)
-        glMatrixMode(GL_PROJECTION)
-        glLoadIdentity()
-        glOrtho(-horizontal, horizontal, -vertical, vertical, -self.radius * 10, self.radius * 10)
-        glMatrixMode(GL_MODELVIEW)
-        glLoadIdentity()
-        glRotatef(self.rotation_x, 1.0, 0.0, 0.0)
-        glRotatef(self.rotation_y, 0.0, 0.0, 1.0)
-        glTranslatef(*(-self.center))
-        for index, mesh in enumerate(self.model.meshes):
-            if index in self.hidden_objects:
-                continue
-            texture = self.get_texture(mesh.texture_name) if mesh.texcoords is not None else 0
+    def apply_shader_state(self, shader, texture):
+
+        depth_functions = {
+            0: GL_NEVER,
+            1: GL_LESS,
+            2: GL_EQUAL,
+            3: GL_LEQUAL,
+            4: GL_GREATER,
+            5: GL_NOTEQUAL,
+            6: GL_GEQUAL,
+            7: GL_ALWAYS,
+        }
+
+        source_factors = {
+            0: GL_ZERO,
+            1: GL_ONE,
+            2: GL_SRC_ALPHA,
+            3: GL_ONE_MINUS_SRC_ALPHA,
+        }
+
+        destination_factors = {
+            0: GL_ZERO,
+            1: GL_ONE,
+            2: GL_SRC_COLOR,
+            3: GL_ONE_MINUS_SRC_COLOR,
+            4: GL_SRC_ALPHA,
+            5: GL_ONE_MINUS_SRC_ALPHA,
+            6: GL_SRC_COLOR,
+        }
+
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
+        glDisable(GL_BLEND)
+        glDisable(GL_ALPHA_TEST)
+
+        if shader is None:
+
+            glDepthFunc(GL_LESS)
+            glDepthMask(GL_TRUE)
+
             if texture:
-                glEnable(GL_TEXTURE_2D)
                 glEnable(GL_ALPHA_TEST)
                 glAlphaFunc(GL_GREATER, 0.5)
-                glBindTexture(GL_TEXTURE_2D, texture)
-                glColor3f(1.0, 1.0, 1.0)
-            else:
-                glDisable(GL_TEXTURE_2D)
-                glDisable(GL_ALPHA_TEST)
-                glColor3f(0.72, 0.74, 0.77)
-            glBegin(GL_TRIANGLES)
-            for triangle in mesh.triangles:
-                for index in triangle:
-                    if len(mesh.normals) == len(mesh.vertices):
-                        glNormal3fv(mesh.normals[index])
-                    if texture:
-                        u, v = mesh.texcoords[index]
-                        glTexCoord2f(float(u), 1.0 - float(v))
-                    glVertex3fv(mesh.vertices[index])
-            glEnd()
-        glDisable(GL_TEXTURE_2D)
+
+        else:
+
+            glDepthFunc(
+                depth_functions.get(
+                    shader.depth_compare,
+                    GL_LEQUAL
+                )
+            )
+
+            glDepthMask(
+                GL_TRUE if shader.depth_write else GL_FALSE
+            )
+
+            if shader.blending_enabled:
+
+                glEnable(GL_BLEND)
+
+                glBlendEquation(GL_FUNC_ADD)
+
+                glBlendFunc(
+                    source_factors.get(
+                        shader.src_blend, GL_ONE
+                    ),
+                    destination_factors.get(
+                        shader.dest_blend, GL_ZERO
+                    )
+                )
+
+            if shader.alpha_test:
+                glEnable(GL_ALPHA_TEST)
+                glAlphaFunc(GL_GEQUAL, 0.5)
+
+            if shader.primary_gradient == 0:
+                glDisable(GL_LIGHTING)
+
+        if texture:
+
+            glEnable(GL_TEXTURE_2D)
+            glBindTexture(GL_TEXTURE_2D, texture)
+            glTexEnvi(
+                GL_TEXTURE_ENV,
+                GL_TEXTURE_ENV_MODE,
+                GL_MODULATE
+            )
+
+            glColor4f(1.0, 1.0, 1.0, 1.0)
+
+        else:
+
+            glDisable(GL_TEXTURE_2D)
+            glBindTexture(GL_TEXTURE_2D, 0)
+            glColor4f(0.72, 0.74, 0.77, 1.0)
+
+    def reset_render_state(self):
+
+        glDisable(GL_BLEND)
         glDisable(GL_ALPHA_TEST)
+        glDisable(GL_TEXTURE_2D)
         glBindTexture(GL_TEXTURE_2D, 0)
+
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
+
+        glDepthMask(GL_TRUE)
+        glDepthFunc(GL_LESS)
+        glBlendFunc(GL_ONE, GL_ZERO)
+        glColor4f(1.0, 1.0, 1.0, 1.0)
+
+    def mesh_depth(self, mesh):
+
+        center = mesh.vertices.mean(axis=0) - self.center
+
+        rx = np.radians(self.rotation_x)
+        ry = np.radians(self.rotation_y)
+
+        rotated_y = (
+            center[0] * np.sin(ry)
+            + center[1] * np.cos(ry)
+        )
+
+        return float(
+            rotated_y * np.sin(rx)
+            + center[2] * np.cos(rx)
+        )
+
+    def draw_mesh(self, mesh):
+
+        shader = mesh.shader
+
+        use_texture = (
+            mesh.texcoords is not None
+            and (
+                shader is None
+                or shader.texturing != 0
+            )
+        )
+
+        texture = (
+            self.get_texture(mesh.texture_name)
+            if use_texture else 0
+        )
+
+        self.apply_shader_state(shader, texture)
+
+        glBegin(GL_TRIANGLES)
+
+        try:
+
+            for triangle in mesh.triangles:
+
+                for vertex_index in triangle:
+
+                    if len(mesh.normals) == len(mesh.vertices):
+                        glNormal3fv(
+                            mesh.normals[vertex_index]
+                        )
+
+                    if texture:
+
+                        u, v = mesh.texcoords[vertex_index]
+
+                        glTexCoord2f(
+                            float(u),
+                            1.0 - float(v)
+                        )
+
+                    glVertex3fv(
+                        mesh.vertices[vertex_index]
+                    )
+
+        finally:
+
+            glEnd()
+
+    def paintGL(self):
+
+        self.reset_render_state()
+
+        glClear(
+            GL_COLOR_BUFFER_BIT
+            | GL_DEPTH_BUFFER_BIT
+        )
+
+        if self.model is None:
+            return
+
+        aspect = (
+            max(self.width(), 1)
+            / max(self.height(), 1)
+        )
+
+        extent = self.radius * 1.2 / self.zoom
+
+        horizontal = extent * max(aspect, 1.0)
+        vertical = extent * max(1.0 / aspect, 1.0)
+
+        glMatrixMode(GL_PROJECTION)
+        glLoadIdentity()
+
+        glOrtho(
+            -horizontal,
+            horizontal,
+            -vertical,
+            vertical,
+            -self.radius * 10,
+            self.radius * 10
+        )
+
+        glMatrixMode(GL_MODELVIEW)
+        glLoadIdentity()
+
+        glRotatef(
+            self.rotation_x,
+            1.0, 0.0, 0.0
+        )
+
+        glRotatef(
+            self.rotation_y,
+            0.0, 0.0, 1.0
+        )
+
+        glTranslatef(*(-self.center))
+
+        opaque_meshes = []
+        blended_meshes = []
+
+        for index, mesh in enumerate(self.model.meshes):
+
+            if index in self.hidden_objects:
+                continue
+
+            shader = mesh.shader
+
+            if shader is not None and shader.blending_enabled:
+                blended_meshes.append(mesh)
+            else:
+                opaque_meshes.append(mesh)
+
+        blended_meshes.sort(key=self.mesh_depth)
+
+        try:
+
+            for mesh in opaque_meshes:
+                self.draw_mesh(mesh)
+
+            for mesh in blended_meshes:
+                self.draw_mesh(mesh)
+
+        finally:
+
+            self.reset_render_state()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:

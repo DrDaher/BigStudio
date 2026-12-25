@@ -2,6 +2,8 @@ import struct
 from dataclasses import dataclass, field
 import numpy as np
 
+from core.w3d_shader import W3DShader, parse_shaders
+
 W3D_CHUNK_MESH = 0x00000000
 W3D_CHUNK_VERTICES = 0x00000002
 W3D_CHUNK_VERTEX_NORMALS = 0x00000003
@@ -14,6 +16,8 @@ W3D_CHUNK_HLOD = 0x00000700
 W3D_CHUNK_HLOD_HEADER = 0x00000701
 W3D_CHUNK_HLOD_LOD_ARRAY = 0x00000702
 W3D_CHUNK_HLOD_SUB_OBJECT = 0x00000704
+W3D_CHUNK_SHADERS = 0x00000029
+W3D_CHUNK_SHADER_IDS = 0x0000003A
 W3D_CHUNK_TEXTURES = 0x00000030
 W3D_CHUNK_TEXTURE = 0x00000031
 W3D_CHUNK_TEXTURE_NAME = 0x00000032
@@ -49,6 +53,23 @@ class W3DMesh:
     is_skinned: bool = False
     original_vertices: np.ndarray | None = None
     original_normals: np.ndarray | None = None
+    shaders: list[W3DShader] = field(default_factory=list)
+    shader_ids: np.ndarray | None = None
+
+    @property
+    def shader(self):
+        if not self.shaders:
+            return None
+
+        if self.shader_ids is not None and self.shader_ids.size:
+            index = int(self.shader_ids[0])
+        else:
+            index = 0
+
+        if 0 <= index < len(self.shaders):
+            return self.shaders[index]
+
+        return None
 
 @dataclass
 class W3DModel:
@@ -88,6 +109,8 @@ def parse_mesh(data):
     texcoords = None
     bone_indices = None
     is_skinned = False
+    shaders = []
+    shader_ids = None
     for chunk in read_chunks(data):
         if chunk.chunk_id == W3D_CHUNK_MESH_HEADER3:
             if len(chunk.data) >= 24:
@@ -104,11 +127,22 @@ def parse_mesh(data):
         elif chunk.chunk_id == W3D_CHUNK_TRIANGLES:
             records = np.frombuffer(chunk.data, dtype="<u4").reshape(-1, 8)
             triangles = records[:, :3].copy()
+        elif chunk.chunk_id == W3D_CHUNK_SHADERS:
+            shaders = parse_shaders(chunk.data)
         elif chunk.chunk_id == W3D_CHUNK_TEXTURES:
             texture_names = parse_texture_names(chunk.data)
         elif chunk.chunk_id == W3D_CHUNK_MATERIAL_PASS:
             if texcoords is None:
                 texture_id, texcoords = parse_material_pass(chunk.data)
+
+                for item in read_chunks(chunk.data):
+                    if item.chunk_id == W3D_CHUNK_SHADER_IDS:
+                        if len(item.data) % 4 == 0:
+                            shader_ids = np.frombuffer(
+                                item.data,
+                                dtype="<u4"
+                            ).copy()
+                        break
     if triangles.size and triangles.max() >= len(vertices):
         raise ValueError(f"Invalid triangle indices in mesh: {name}")
     texture_name = ""
@@ -121,7 +155,8 @@ def parse_mesh(data):
     return W3DMesh(
         name, vertices, normals, triangles,
         texture_name, texcoords, bone_indices, is_skinned,
-        vertices.copy(), normals.copy()
+        vertices.copy(), normals.copy(),
+        shaders, shader_ids
     )
 
 def parse_w3d(data):
