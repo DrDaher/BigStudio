@@ -800,6 +800,14 @@ class MainWindow(QMainWindow):
 
         self.edit_menu.addSeparator()
 
+        self.menu_rename_action = self.edit_menu.addAction(
+            "Rename", self.rename_selected_item
+        )
+
+        self.menu_rename_action.setShortcut(
+            QKeySequence("Ctrl+R")
+        )
+
         self.menu_trash_action = self.edit_menu.addAction(
             "Move to Trash",
             self.trash_selected_files
@@ -2457,6 +2465,10 @@ class MainWindow(QMainWindow):
         self.menu_paste_action.setEnabled(can_paste)
         self.menu_select_all_action.setEnabled(can_select_all)
 
+        self.menu_rename_action.setEnabled(
+            self.can_rename_selected_item()
+        )
+
         filesystem_panel = self.get_filesystem_panel()
 
         self.menu_trash_action.setEnabled(
@@ -3729,6 +3741,252 @@ class MainWindow(QMainWindow):
             
         
 
+
+
+    def get_rename_panel(self):
+        from PySide6.QtWidgets import QApplication
+
+        widget = QApplication.focusWidget()
+
+        for browser in (self, self.secondary_browser):
+
+            view = browser.file_browser
+
+            if widget is view or (
+                widget is not None
+                and view.isAncestorOf(widget)
+            ):
+                return browser
+
+        return None
+
+    def can_rename_selected_item(self):
+
+        browser = self.get_rename_panel()
+
+        if browser is None:
+            return False
+
+        if browser.current_archive is None:
+            return self.can_rename_local_item(browser)
+
+        if browser is not self:
+            return False
+
+        selected = browser.file_browser.selectedItems()
+
+        if len(selected) != 1:
+            return False
+
+        item = selected[0]
+
+        if item.isHidden():
+            return False
+
+        return (
+            self.get_item_extension(item, browser)
+            != ".w3d"
+        )
+
+    def rename_selected_item(self):
+
+        if not self.can_rename_selected_item():
+            return
+
+        browser = self.get_rename_panel()
+
+        if browser.current_archive is None:
+            self.rename_local_item(browser)
+
+        else:
+            item = browser.file_browser.selectedItems()[0]
+            self.rename_item(item)
+
+    def can_rename_local_item(self, browser):
+
+        if browser.current_archive is not None:
+            return False
+
+        selected = browser.file_browser.selectedItems()
+
+        if len(selected) != 1:
+            return False
+
+        paths = self.selected_local_paths(browser)
+
+        if len(paths) != 1:
+            return False
+
+        path = paths[0]
+
+        try:
+            return (
+                (path.is_file() or path.is_dir())
+                and not self.history_path_protected(path)
+            )
+
+        except (OSError, RuntimeError):
+            return False
+
+    def rename_local_item(self, browser):
+
+        if not self.can_rename_local_item(browser):
+            return
+
+        source = self.selected_local_paths(browser)[0]
+
+        if not self.stop_text_editing():
+            return
+
+        from PySide6.QtWidgets import (
+            QInputDialog, QLineEdit
+        )
+
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Rename")
+        dialog.setLabelText("New name:")
+        dialog.setTextValue(source.name)
+        dialog.resize(420, 120)
+
+        from PySide6.QtCore import QTimer
+
+        def position_rename_cursor():
+            field = dialog.findChild(QLineEdit)
+
+            if field is None:
+                return
+
+            field.setFocus()
+            field.deselect()
+
+            if source.is_file() and source.suffix:
+                position = len(source.stem)
+            else:
+                position = len(source.name)
+
+            field.setCursorPosition(position)
+
+        QTimer.singleShot(0, position_rename_cursor)
+
+        if not dialog.exec():
+            return
+
+        new_name = dialog.textValue()
+
+        if new_name == source.name:
+            return
+
+        if (
+            not new_name.strip()
+            or new_name in {".", ".."}
+            or new_name.startswith(".")
+            or new_name != new_name.strip()
+            or any(
+                character in new_name
+                for character in '/\\:'
+            )
+            or any(
+                ord(character) < 32
+                for character in new_name
+            )
+        ):
+            QMessageBox.warning(
+                self,
+                "Rename",
+                "Please enter a valid file or folder name."
+            )
+            return
+
+        target = source.parent / new_name
+
+        if source.is_file():
+            if source.suffix.lower() != target.suffix.lower():
+
+                answer = QMessageBox.question(
+                    self,
+                    "Change File Extension",
+                    "Changing the file extension may affect "
+                    "how the file is opened. Continue?",
+                    QMessageBox.StandardButton.Yes
+                    | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No
+                )
+
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+
+        renamed = False
+
+        try:
+
+            if not source.exists() or source.is_symlink():
+                raise ValueError(
+                    "The original item is no longer available."
+                )
+
+            if self.history_path_protected(source):
+                raise ValueError(
+                    "Cannot rename an item currently in use."
+                )
+
+            if self.history_path_exists(target):
+                raise ValueError(
+                    "An item with this name already exists."
+                )
+
+            signature = self.filesystem_signature(source)
+
+            source.rename(target)
+            renamed = True
+
+            self.record_filesystem_operation([{
+                "kind": "move",
+                "source": source,
+                "target": target,
+                "source_signature": signature,
+                "target_signature":
+                    self.filesystem_signature(target)
+            }])
+
+        except Exception as error:
+
+            if renamed:
+                self.clear_filesystem_history()
+
+                message = (
+                    f"The item was renamed, but undo history "
+                    f"could not be recorded: {error}"
+                )
+
+            else:
+                message = str(error)
+
+            QMessageBox.warning(
+                self,
+                "Rename",
+                message
+            )
+
+        if renamed:
+
+            for panel in (self, self.secondary_browser):
+
+                if panel.current_archive is None:
+                    self._filesystem_monitor.refresh_panel(panel)
+
+            self._filesystem_monitor.highlight_destinations(
+                [target]
+            )
+
+            browser.file_browser.setFocus()
+
+            self.statusBar().showMessage(
+                f"Renamed: {source.name} → {target.name}",
+                5000
+            )
+
+        self.update_edit_menu()
+
     def rename_item(self, item):
         if not self.stop_text_editing():
 
@@ -4271,6 +4529,15 @@ class MainWindow(QMainWindow):
             )
 
             menu.addSeparator()
+
+            rename_action = menu.addAction(
+                "Rename",
+                lambda: self.rename_local_item(browser)
+            )
+
+            rename_action.setEnabled(
+                self.can_rename_local_item(browser)
+            )
 
             trash_action = menu.addAction(
                 "Move to Trash",
