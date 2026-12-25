@@ -1,6 +1,10 @@
 from core.big_archive import BigArchive
 from core.image_converter import convert_image
 from viewers.ini_highlighter import IniHighlighter
+from ui.editor_preferences import (
+    load_editor_preferences,
+    apply_editor_font
+)
 from viewers.image_viewer import load_image
 from pathlib import Path
 from viewers.audio_player import AudioPlayer
@@ -397,11 +401,25 @@ class MainWindow(QMainWindow):
         return Path(__file__).resolve().parent.parent / "resources" / "BigStudio-icon.png"
 
     #About
+    def apply_editor_preferences(self):
+
+        family, size, colors = load_editor_preferences(
+            self.settings
+        )
+
+        apply_editor_font(
+            self.preview,
+            family,
+            size
+        )
+
+        if self.highlighter is not None:
+            self.highlighter.set_colors(colors)
+
     def show_about(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("About BigStudio")
         dialog.setFixedWidth(420)
-        dialog.setStyleSheet("background-color: #202020; color: #E6E6E6;")
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(30, 25, 30, 20)
         layout.setSpacing(12)
@@ -520,13 +538,10 @@ class MainWindow(QMainWindow):
             QPlainTextEdit.LineWrapMode.WidgetWidth
         )
 
-        font = self.preview.font()
-        font.setFamily("Menlo")
-        font.setPointSize(12)
-        self.preview.setFont(font)
         self.highlighter = IniHighlighter(
             self.preview.document()
         )
+        self.apply_editor_preferences()
 
         # Image preview
         self.image_preview = QLabel()
@@ -539,6 +554,10 @@ class MainWindow(QMainWindow):
             Qt.AlignmentFlag.AlignCenter
         )
         self.image_scroll = QScrollArea()
+        self.image_scroll.setObjectName("imagePreview")
+        self.image_scroll.viewport().setObjectName(
+            "imagePreviewViewport"
+        )
         self.image_scroll.setWidget(self.image_preview)
         self.image_scroll.setWidgetResizable(True)
         self.image_scroll_viewport = self.image_scroll.viewport()
@@ -548,8 +567,10 @@ class MainWindow(QMainWindow):
 
         # Find bar
         self.find_bar = QWidget()
+        self.find_bar.setObjectName("editorSearchBar")
         self.find_layout = QHBoxLayout(self.find_bar)
-        self.find_layout.setContentsMargins(0, 0, 0, 0)
+        self.find_layout.setContentsMargins(4, 4, 4, 4)
+        self.find_layout.setSpacing(4)
         self.find_input = QLineEdit()
         self.find_input.setPlaceholderText("Find...")
         self.find_previous_button = QPushButton("↑")
@@ -558,6 +579,25 @@ class MainWindow(QMainWindow):
         self.find_whole_word = QCheckBox("Whole Word")
         self.find_count = QLabel("0 matches")
         self.find_close_button = QPushButton("×")
+
+        for button in (
+            self.find_previous_button,
+            self.find_next_button,
+            self.find_close_button
+        ):
+            button.setFixedSize(26, 26)
+
+        self.find_previous_button.setToolTip(
+            "Find Previous (⇧⌘G)"
+        )
+        self.find_next_button.setToolTip(
+            "Find Next (⌘G)"
+        )
+        self.find_close_button.setToolTip(
+            "Close Search (Esc)"
+        )
+
+        self.find_count.setObjectName("searchMatchCount")
         self.find_layout.addWidget(self.find_input, 1)
         self.find_layout.addWidget(self.find_previous_button)
         self.find_layout.addWidget(self.find_next_button)
@@ -569,8 +609,10 @@ class MainWindow(QMainWindow):
 
         # Replace bar
         self.replace_bar = QWidget()
+        self.replace_bar.setObjectName("editorReplaceBar")
         self.replace_layout = QHBoxLayout(self.replace_bar)
-        self.replace_layout.setContentsMargins(0, 0, 0, 0)
+        self.replace_layout.setContentsMargins(4, 4, 4, 4)
+        self.replace_layout.setSpacing(4)
         self.replace_input = QLineEdit()
         self.replace_input.setPlaceholderText("Replace with...")
         self.replace_button = QPushButton("Replace")
@@ -583,7 +625,7 @@ class MainWindow(QMainWindow):
         self.text_panel = QWidget()
         self.text_layout = QVBoxLayout(self.text_panel)
         self.text_layout.setContentsMargins(0, 0, 0, 0)
-        self.text_layout.setSpacing(4)
+        self.text_layout.setSpacing(0)
         self.text_layout.addWidget(self.find_bar)
         self.text_layout.addWidget(self.replace_bar)
         self.text_layout.addWidget(self.preview, 1)
@@ -1119,7 +1161,7 @@ class MainWindow(QMainWindow):
         self.toolbar = QToolBar("Main Toolbar", self)
         self.toolbar.setMovable(False)
         self.toolbar.setFloatable(False)
-        self.toolbar.setIconSize(QSize(24, 24))
+        self.toolbar.setIconSize(QSize(20, 20))
         self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.addToolBar(self.toolbar)
         self.up_action = QAction(
@@ -1138,6 +1180,7 @@ class MainWindow(QMainWindow):
         self.home_action.setToolTip("Go to Home Directory")
         self.home_action.triggered.connect(self.go_home)
         self.toolbar.addAction(self.home_action)
+        self.toolbar.addSeparator()
         self.open_action = QAction(
             toolbar_icon("open"),
             "Open Archive",
@@ -1145,8 +1188,6 @@ class MainWindow(QMainWindow):
         )
         self.open_action.setToolTip("Open BIG Archive")
         self.open_action.triggered.connect(self.open_archive_dialog)
-        self.toolbar.addAction(self.open_action)
-        self.toolbar.addSeparator()
         self.new_action = QAction(
             toolbar_icon("new"),
             "New Archive",
@@ -1155,6 +1196,7 @@ class MainWindow(QMainWindow):
         self.new_action.setToolTip("New BIG Archive (⌘+N)")
         self.new_action.triggered.connect(self.new_archive)
         self.toolbar.addAction(self.new_action)
+        self.toolbar.addAction(self.open_action)
         self.save_action = QAction(
             toolbar_icon("save"),
             "Save",
