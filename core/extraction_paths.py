@@ -47,9 +47,21 @@ def safe_extraction_path(
         parts = parts[len(folder_parts) - 1:]
 
     destination = Path(destination).resolve()
-    output = destination.joinpath(*parts).resolve()
+    output = destination.joinpath(*parts)
 
-    if output == destination or not output.is_relative_to(destination):
+    current = destination
+
+    for part in parts:
+        current = current / part
+
+        if current.is_symlink() or current.is_junction():
+            raise ValueError(
+                f"Unsafe extraction link: {current}"
+            )
+
+    resolved = output.resolve()
+
+    if resolved == destination or not resolved.is_relative_to(destination):
         raise ValueError(f"Unsafe archive path: {name}")
 
     return output

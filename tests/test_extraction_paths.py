@@ -114,3 +114,40 @@ def test_symlink_escape(tmp_path):
         safe_extraction_path(
             destination, "Link/File.txt", windows=True
         )
+
+
+@pytest.mark.parametrize("link_type", [
+    "directory",
+    "file",
+    "dangling",
+])
+def test_internal_extraction_links(tmp_path, link_type):
+    destination = tmp_path / "destination"
+    destination.mkdir()
+
+    target = destination / "Target"
+    link = destination / "Link"
+
+    if link_type == "directory":
+        target.mkdir()
+        archive_name = "Link/File.txt"
+    elif link_type == "file":
+        target.write_bytes(b"original")
+        archive_name = "Link"
+    else:
+        archive_name = "Link"
+
+    try:
+        link.symlink_to(
+            target,
+            target_is_directory=(link_type == "directory")
+        )
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links unavailable")
+
+    with pytest.raises(ValueError):
+        safe_extraction_path(
+            destination,
+            archive_name,
+            windows=True
+        )
