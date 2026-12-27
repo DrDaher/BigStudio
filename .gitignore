@@ -18,3 +18,4 @@ dist/
 *.w3d
 *.dds
 *.tga
+/release/
