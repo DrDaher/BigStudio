@@ -186,7 +186,10 @@ class BigArchive:
         for entry in self.entries:
             offsets.append(offset)
             offset += entry.size
-        header = bytearray(b"BIGF")
+        if self.signature not in (b"BIGF", b"BIG4"):
+            raise ValueError("Unsupported BIG archive format")
+
+        header = bytearray(self.signature)
         header.extend(struct.pack("<I", archive_size))
         header.extend(struct.pack(">I", len(self.entries)))
         header.extend(struct.pack(">I", header_size))
@@ -215,6 +218,9 @@ class BigArchive:
                 temp_file.flush()
                 os.fsync(temp_file.fileno())
             verified = BigArchive(temp_path)
+            if verified.signature != self.signature:
+                raise ValueError("Archive format verification failed")
+
             if len(verified.entries) != len(self.entries):
                 raise ValueError("Archive verification failed")
             for original, saved in zip(self.entries, verified.entries):
