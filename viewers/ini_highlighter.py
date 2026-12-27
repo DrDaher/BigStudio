@@ -5,13 +5,28 @@ from PySide6.QtGui import (
 )
 
 
+from ui.editor_preferences import DEFAULT_COLORS
+
+
 class IniHighlighter(QSyntaxHighlighter):
-    def __init__(self, document):
+    def __init__(self, document, colors=None):
         super().__init__(document)
-        self.purple = self.make_format("#AD8BC9")
-        self.blue = self.make_format("#809EE0")
-        self.white = self.make_format("#DDDDDD")
-        self.grey = self.make_format("#767676")
+        self.set_colors(colors or DEFAULT_COLORS)
+
+    def set_colors(self, colors):
+        for key, default in DEFAULT_COLORS.items():
+            color = QColor(colors.get(key, default))
+
+            if not color.isValid():
+                color = QColor(default)
+
+            setattr(
+                self,
+                key,
+                self.make_format(color)
+            )
+
+        self.rehighlight()
 
     def make_format(self, color):
         fmt = QTextCharFormat()

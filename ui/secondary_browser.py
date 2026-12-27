@@ -12,7 +12,97 @@ class SecondaryFileList(QListWidget):
     def __init__(self, browser):
         super().__init__()
         self.browser = browser
+        from PySide6.QtWidgets import QAbstractItemView
+
+        self.setDragDropMode(
+            QAbstractItemView.DragDropMode.DragDrop
+        )
         self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+        self.setDropIndicatorShown(False)
+        self.setDefaultDropAction(Qt.DropAction.CopyAction)
+
+        self._drop_folder_index = None
+
+        from PySide6.QtWidgets import QStyledItemDelegate
+
+        class DropHighlightDelegate(QStyledItemDelegate):
+            def paint(delegate, painter, option, index):
+                from PySide6.QtWidgets import (
+                    QStyleOptionViewItem,
+                    QStyle
+                )
+
+                from PySide6.QtGui import (
+                    QPalette,
+                    QColor
+                )
+
+                view = delegate.parent()
+                modified = QStyleOptionViewItem(option)
+
+                drop_highlight = (
+                    view._drop_folder_index is not None
+                    and view._drop_folder_index == index
+                )
+
+                if drop_highlight:
+                    modified.state |= (
+                        QStyle.StateFlag.State_Selected
+                        | QStyle.StateFlag.State_Active
+                    )
+
+                    modified.palette.setCurrentColorGroup(
+                        QPalette.ColorGroup.Active
+                    )
+
+                super().paint(painter, modified, index)
+
+                if drop_highlight:
+                    return
+
+                monitor = getattr(
+                    view.window(),
+                    "_filesystem_monitor",
+                    None
+                )
+
+                if monitor is None:
+                    return
+
+                value = index.data(
+                    Qt.ItemDataRole.UserRole
+                )
+
+                if not monitor.is_highlighted(value):
+                    return
+
+                painter.save()
+
+                color = QColor(217, 155, 80, 85)
+
+                painter.fillRect(
+                    option.rect,
+                    color
+                )
+
+                marker = option.rect.adjusted(
+                    0, 1, 0, -1
+                )
+
+                marker.setWidth(3)
+
+                painter.fillRect(
+                    marker,
+                    QColor(217, 155, 80)
+                )
+
+                painter.restore()
+
+        self.setItemDelegate(
+            DropHighlightDelegate(self)
+        )
 
     def startDrag(self, supported_actions):
         item = self.currentItem()
@@ -25,29 +115,58 @@ class SecondaryFileList(QListWidget):
 
         try:
             if self.browser.current_archive is not None:
-                if value["type"] != "file":
-                    return
+                archive = self.browser.current_archive
 
-                entry = value["entry"]
+                window = self.window()
 
-                if Path(entry.name).suffix.lower() != ".w3d":
-                    return
-
-                data = self.browser.current_archive.read_file(entry)
-
-                mime_data.setData(
-                    "application/x-bigstudio-w3d",
-                    QByteArray(data)
+                path = window.prepare_archive_drag(
+                    archive,
+                    value
                 )
 
-            else:
-                path = Path(value)
+                mime_data.setUrls([
+                    QUrl.fromLocalFile(str(path))
+                ])
 
-                if not path.is_file() or path.suffix.lower() != ".w3d":
+                mime_data.setData(
+                    "application/x-bigstudio-archive-item",
+                    QByteArray(b"1")
+                )
+
+                if (
+                    value["type"] == "file"
+                    and path.suffix.lower() == ".w3d"
+                ):
+                    mime_data.setData(
+                        "application/x-bigstudio-w3d",
+                        QByteArray(path.read_bytes())
+                    )
+
+            else:
+                paths = []
+
+                for selected in self.selectedItems():
+                    if selected.isHidden():
+                        continue
+
+                    selected_value = selected.data(
+                        Qt.ItemDataRole.UserRole
+                    )
+
+                    if not isinstance(selected_value, str):
+                        continue
+
+                    path = Path(selected_value)
+
+                    if path.exists() and not path.is_symlink():
+                        paths.append(path)
+
+                if not paths:
                     return
 
                 mime_data.setUrls([
                     QUrl.fromLocalFile(str(path))
+                    for path in paths
                 ])
 
             drag = QDrag(self)
@@ -58,9 +177,168 @@ class SecondaryFileList(QListWidget):
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(
                 self,
-                "W3D Drag",
+                "File Drag",
                 str(error)
             )
+
+
+    def filesystem_drop_paths(self, event):
+        if self.browser.current_archive is not None:
+            return []
+
+        mime = event.mimeData()
+
+        if not mime.hasUrls():
+            return []
+
+        paths = []
+
+        for url in mime.urls():
+            if not url.isLocalFile():
+                continue
+
+            path = Path(url.toLocalFile())
+
+            if path.exists() and not path.is_symlink():
+                paths.append(path)
+
+        return paths
+
+    def clear_drop_highlight(self):
+        if self._drop_folder_index is not None:
+            self._drop_folder_index = None
+            self.viewport().update()
+
+    def highlight_drop_folder(self, event):
+        from PySide6.QtCore import QPersistentModelIndex
+
+        paths = self.filesystem_drop_paths(event)
+
+        if not paths:
+            self.clear_drop_highlight()
+            return False
+
+        item = self.itemAt(
+            event.position().toPoint()
+        )
+
+        destination = Path(
+            self.browser.current_path
+        ).resolve()
+
+        index = None
+
+        if item is not None:
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if isinstance(value, str):
+                candidate = Path(value)
+
+                if (
+                    candidate.is_dir()
+                    and not candidate.is_symlink()
+                ):
+                    destination = candidate.resolve()
+
+                    index = QPersistentModelIndex(
+                        self.indexFromItem(item)
+                    )
+
+        for path in paths:
+            source = path.resolve()
+
+            if source.is_dir() and (
+                destination == source
+                or destination.is_relative_to(source)
+            ):
+                self.clear_drop_highlight()
+                return False
+
+        if self._drop_folder_index != index:
+            self._drop_folder_index = index
+            self.viewport().update()
+
+        return True
+
+    def dragEnterEvent(self, event):
+        if self.highlight_drop_folder(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if self.highlight_drop_folder(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self.clear_drop_highlight()
+        event.accept()
+
+    def dropEvent(self, event):
+        valid = self.highlight_drop_folder(event)
+        self.clear_drop_highlight()
+
+        if not valid:
+            event.ignore()
+            return
+
+        paths = self.filesystem_drop_paths(event)
+
+        if not paths:
+            event.ignore()
+            return
+
+        destination = Path(
+            self.browser.current_path
+        ).resolve()
+
+        item = self.itemAt(
+            event.position().toPoint()
+        )
+
+        if item is not None:
+            value = item.data(Qt.ItemDataRole.UserRole)
+
+            if isinstance(value, str):
+                candidate = Path(value)
+
+                if (
+                    candidate.is_dir()
+                    and not candidate.is_symlink()
+                ):
+                    destination = candidate.resolve()
+
+        window = self.window()
+
+        if event.mimeData().hasFormat(
+            "application/x-bigstudio-archive-item"
+        ):
+            handler = getattr(
+                window,
+                "handle_archive_drop",
+                None
+            )
+
+        else:
+            handler = getattr(
+                window,
+                "handle_filesystem_drop",
+                None
+            )
+
+        if not callable(handler):
+            event.ignore()
+            return
+
+        if handler(self.browser, paths, destination):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
 
 
 class SecondaryBrowser(QWidget):
@@ -81,8 +359,13 @@ class SecondaryBrowser(QWidget):
         self.breadcrumb_targets = {}
         self.breadcrumb.linkActivated.connect(self.navigate_breadcrumb)
         self.file_browser = SecondaryFileList(self)
+        from PySide6.QtCore import QSize
+
+        self.file_browser.setIconSize(QSize(16, 16))
         self.file_browser.setSpacing(0)
         self.search_field = QLineEdit()
+        self.search_field.setObjectName("fileFilter")
+        self.search_field.setMinimumHeight(28)
         self.search_field.setPlaceholderText("Filter files...")
         self.search_field.setClearButtonEnabled(True)
         self.search_field.textChanged.connect(self.filter_files)
@@ -93,7 +376,20 @@ class SecondaryBrowser(QWidget):
             )
             layout.addWidget(self.drive_button)
 
-        layout.addWidget(self.breadcrumb)
+        from ui.favorites import FavoritesBar
+
+        self.favorites_bar = FavoritesBar(
+            self, self.breadcrumb
+        )
+        layout.addWidget(self.favorites_bar)
+
+        self.breadcrumb.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.breadcrumb.customContextMenuRequested.connect(
+            self.favorites_bar.show_path_menu
+        )
         layout.addWidget(self.search_field)
         layout.addWidget(self.file_browser, 1)
         self.file_browser.itemDoubleClicked.connect(self.open_item)
@@ -134,6 +430,15 @@ class SecondaryBrowser(QWidget):
         except OSError as error:
             self.breadcrumb.setText(escape(str(error)))
 
+        monitor = getattr(
+            self.window(),
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
+
     def load_archive_directory(self):
         self.search_field.clear()
         self.file_browser.clear()
@@ -166,6 +471,15 @@ class SecondaryBrowser(QWidget):
             item.setIcon(file_icon(name))
             self.file_browser.addItem(item)
         self.update_breadcrumb()
+
+        monitor = getattr(
+            self.window(),
+            "_filesystem_monitor",
+            None
+        )
+
+        if monitor is not None:
+            monitor.sync()
 
     def open_item(self, item):
         if item is None:
@@ -250,6 +564,9 @@ class SecondaryBrowser(QWidget):
             else:
                 links.append(f'<a href="{key}" style="color:#E6E6E6;text-decoration:none;">{escape(name)}</a>')
         self.breadcrumb.setText(' <span style="color:#999999;">›</span> '.join(links))
+
+        if hasattr(self, "favorites_bar"):
+            self.favorites_bar.update_state()
         
     def navigate_breadcrumb(self, key):
         target = self.breadcrumb_targets.get(key)

@@ -7,6 +7,7 @@ elif sys.platform == "win32":
     os.environ.setdefault("QT_OPENGL", "software")
 
 from PySide6.QtGui import QIcon, QColor, QPalette
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication
 def configure_windows_opengl():
     if sys.platform != "win32":
@@ -81,8 +82,31 @@ configure_windows_opengl()
 
 from ui.main_window import MainWindow
 
+class BigStudioApplication(QApplication):
+    def __init__(self, argv):
+        self.window = None
+        self.pending_files = []
+        super().__init__(argv)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.FileOpen:
+            path = event.file()
+            if path:
+                self.pending_files.append(path)
+                QTimer.singleShot(0, self.open_pending_files)
+            return True
+        return super().event(event)
+
+    def open_pending_files(self):
+        if self.window is None:
+            return
+        while self.pending_files:
+            path = self.pending_files.pop(0)
+            self.window.open_external_archive(path)
+
+
 def main():
-    app = QApplication(sys.argv)
+    app = BigStudioApplication(sys.argv)
     app.setApplicationName("BigStudio")
 
     if sys.platform == "win32":
@@ -133,7 +157,9 @@ def main():
         app.setWindowIcon(icon)
         window.setWindowIcon(icon)
 
+    app.window = window
     window.show()
+    QTimer.singleShot(0, app.open_pending_files)
     sys.exit(app.exec())
 
 if __name__ == "__main__":
