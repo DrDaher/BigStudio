@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  macOS Apple Silicon — Beta | Windows x64 — Experimental Preview
+  macOS Apple Silicon — Beta | Windows x64 — v0.2.2 Beta candidate
 </p>
 
 ---
@@ -254,7 +254,7 @@ notification under System Settings → Privacy & Security.
 
 Only approve applications downloaded from a trusted source.
 
-## Windows x64 — Experimental Preview
+## Windows x64 — v0.2.2 Beta candidate
 
 The Windows edition provides BIG archive management, integrated text
 editing, image processing, audio playback and interactive W3D model
@@ -413,3 +413,9 @@ distributed with this project.
   <br>
   Copyright © 2026
 </p>
+
+## Windows v0.2.2 build status
+
+The integrated Windows candidate adds dual-panel filesystem operations, startup and editor preferences, and shader-aware W3D rendering. Native Windows build and physical-device validation are required before publication. See WINDOWS-README.txt and WINDOWS-RELEASE-NOTES.md.
+
+Third-party technologies, trademarks, assets and formats remain subject to their respective rights and terms. BigStudio is provided as-is without warranty under MIT; users are responsible for applicable terms.

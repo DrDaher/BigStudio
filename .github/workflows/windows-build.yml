@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - development-windows
+      - development-windows-v0.2.2
 
 permissions:
   contents: read
@@ -106,8 +107,14 @@ jobs:
             Write-Host "PASS: $path"
           }
 
-          Get-Item dist/BigStudio/BigStudio.exe |
-            Select-Object -ExpandProperty VersionInfo
+          $version = (Get-Item dist/BigStudio/BigStudio.exe).VersionInfo
+          $version
+          if ($version.FileMajorPart -ne 0 -or $version.FileMinorPart -ne 2 -or $version.FileBuildPart -ne 2) {
+            throw "Unexpected executable version: $($version.FileVersion)"
+          }
+          if (-not (Get-ChildItem dist/BigStudio -Recurse -File -Filter opengl32sw.dll)) {
+            throw "Missing software OpenGL library"
+          }
 
           $bytes = (Get-ChildItem dist/BigStudio -Recurse -File |
             Measure-Object -Property Length -Sum).Sum
@@ -218,10 +225,11 @@ jobs:
           Copy-Item WINDOWS-README.txt dist/BigStudio/
           Copy-Item WINDOWS-RELEASE-NOTES.md dist/BigStudio/
           Copy-Item LICENSE dist/BigStudio/
+          Copy-Item windows-license-audit dist/BigStudio/Windows-License-Evidence -Recurse -Force
 
           New-Item -ItemType Directory -Force release | Out-Null
 
-          $name = "BigStudio-v0.2.0-preview-Windows-x64.zip"
+          $name = "BigStudio-v0.2.2-beta-Windows-x64.zip"
           $zip = Join-Path "release" $name
 
           Compress-Archive `

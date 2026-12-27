@@ -1,6 +1,6 @@
-# BigStudio v0.2.0 — Windows x64 Experimental Preview
+# BigStudio v0.2.2 — Windows x64 Beta
 
-The first experimental Windows edition of BigStudio.
+Cross-platform v0.2.2 integration for Windows x64.
 
 ## Features
 
@@ -16,11 +16,19 @@ The first experimental Windows edition of BigStudio.
 - Automatic software OpenGL rendering.
 - Windows-specific interface adaptations.
 
+## New in v0.2.2
+
+- Universal extraction, path validation and junction safeguards.
+- Dual-panel clipboard, duplication, rename, undo and redo.
+- Filesystem and archive drag-and-drop, automatic refresh and destination highlighting.
+- Independent startup locations and editor appearance preferences.
+- Unified context menus, improved splitters and search navigation.
+- BIG4 signature preservation and W3D shader-aware blending and depth controls.
+
 ## Validation
 
-- 120 automated regression tests passed during development.
-- Physical Windows testing performed on a Lenovo notebook.
-- Native Windows executable startup tested through GitHub Actions.
+- 179 automated regression tests passed on macOS during integration.
+- Native Windows CI and physical-device validation of this version are pending.
 
 ## Installation
 

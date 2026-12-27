@@ -1,6 +1,6 @@
 BIGSTUDIO
-Version 0.2.0
-Windows x64 Experimental Preview
+Version 0.2.2
+Windows x64 Beta
 
 Developed by DrDaher — Artis Ingenium
 
@@ -21,7 +21,7 @@ Performance may vary with CPU speed and model complexity.
 
 KNOWN LIMITATIONS
 
-This is an experimental preview.
+This is a beta release.
 Compressed W3D animations are not currently supported.
 Compatibility with all BIG and W3D variants is not guaranteed.
 Windows ARM64 and 32-bit Windows are not supported by this build.
@@ -47,5 +47,8 @@ LICENSING
 
 BigStudio's original source code is licensed under MIT.
 Third-party components retain their respective licenses.
+See _internal/licenses and Windows-License-Evidence.
+BigStudio is independent and not affiliated with Electronic Arts or Westwood Studios.
+Provided as-is without warranty; users are responsible for applicable terms.
 
 Copyright 2026 DrDaher — Artis Ingenium
